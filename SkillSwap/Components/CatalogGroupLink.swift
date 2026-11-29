@@ -11,7 +11,7 @@ struct CatalogGroupLink: View {
             NavigationLink {
                 GroupPreview(state: state, initialGroup: group)
             } label: {
-                GroupCard(group: group, nextEvent: events.first, isJoined: isJoined)
+                GroupCard(group: group, nextEvent: events.first, isJoined: isJoined, coverData: state.demoCovers[group.id])
             }
             .buttonStyle(.plain)
             if !isJoined {

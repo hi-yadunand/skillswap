@@ -5,9 +5,11 @@ struct GroupCard: View {
     let nextEvent: Event?
     let isJoined: Bool
 
+    var coverData: Data?
+
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
-            CoverView(url: group.coverURL, category: group.category, aspectRatio: 1)
+            CoverView(url: group.coverURL, category: group.category, aspectRatio: 1, localPhoto: coverData)
                 .frame(width: Theme.Size.groupCover)
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(group.name)

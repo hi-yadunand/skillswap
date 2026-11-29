@@ -40,14 +40,16 @@ struct LiveCatalogService: CatalogService {
 final class MockCatalogService: CatalogService {
     let seed: DemoSeed
     var eventRecords: [Event]
+    var groupRecords: [Group]
 
     init(seed: DemoSeed) {
         self.seed = seed
         eventRecords = seed.events
+        groupRecords = seed.groups
     }
 
     func events() async throws -> [Event] { eventRecords }
-    func groups() async throws -> [Group] { seed.groups }
+    func groups() async throws -> [Group] { groupRecords }
     func people() async throws -> [PublicProfile] { seed.people }
     func recommendations(ranking: CatalogRanking, events: [Event]) async throws -> Recommendations {
         Recommendations(events: ranking.recommendedEvents(from: events), groups: ranking.recommendedGroups())

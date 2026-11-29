@@ -15,7 +15,12 @@ struct ProfileView: View {
                     }
                 }
                 if !profile.bio.isEmpty { Text(profile.bio) }
-                Text("\(profile.credits) credits")
+                NavigationLink {
+                    WalletView(state: state)
+                } label: {
+                    Label("\(profile.credits) credits", systemImage: "circle.hexagongrid.fill")
+                }
+                .accessibilityLabel("Wallet, \(profile.credits) credits")
             }
             if !state.onboardingPreferences.teaches.isEmpty {
                 Section("Skills I teach") {

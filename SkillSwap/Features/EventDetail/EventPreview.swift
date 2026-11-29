@@ -16,7 +16,7 @@ struct EventPreview: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                CoverView(url: event.coverURL, category: state.category(for: event))
+                CoverView(url: event.coverURL, category: state.category(for: event), localPhoto: state.demoCovers[event.id])
                 EventDateLabel(date: event.startsAt)
                 Text(event.title).font(Theme.Typography.screenTitle).foregroundStyle(Theme.Colors.brandDeep)
                 hostDetails
@@ -69,7 +69,7 @@ struct EventPreview: View {
         .sheet(isPresented: $showsCalendar) { CalendarSheet(event: event) }
         .sheet(isPresented: $showsAttendees) { ParticipantsSheet(title: "Attendees", participants: attendees) }
         .task(id: rsvp?.status) {
-            attendees = isHost || rsvp != nil ? await state.loadAttendees(eventID: event.id) : []
+            attendees = isHost || rsvp != nil ? (await state.loadAttendees(eventID: event.id) ?? []) : []
         }
     }
 
@@ -124,6 +124,10 @@ struct EventPreview: View {
         }
     }
 
+    private var attendanceLabel: String {
+        "\(event.attendeeCount) \(event.status == .completed ? "attended" : "going")"
+    }
+
     @ViewBuilder
     private var attendeeRow: some View {
         if isHost || rsvp != nil {
@@ -132,13 +136,13 @@ struct EventPreview: View {
             } label: {
                 HStack(spacing: Theme.Spacing.m) {
                     AttendeeStack(people: attendees)
-                    Text("\(event.attendeeCount) going")
+                    Text(attendanceLabel)
                 }
                 .frame(minHeight: Theme.Size.control)
             }
             .accessibilityLabel("View \(event.attendeeCount) attendees")
         } else {
-            Label("\(event.attendeeCount) going", systemImage: "person.2")
+            Label(attendanceLabel, systemImage: "person.2")
         }
     }
 }

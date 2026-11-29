@@ -5,6 +5,8 @@ final class MockRsvpService: RsvpService {
     private let profiles: MockProfileService
     private let demoAttendees: [Participant]
     private var roster: [UUID: [Rsvp]]
+    private var otherBalances: [UUID: Int] = [:]
+    private(set) var transactions: [CreditTransaction] = []
 
     init(catalog: MockCatalogService, profiles: MockProfileService) {
         self.catalog = catalog
@@ -88,6 +90,74 @@ final class MockRsvpService: RsvpService {
             guard row.status == .going || row.status == .attended else { return nil }
             return people.first(where: { $0.id == row.userID })
         }
+    }
+
+    func complete(eventID: UUID, checkedIn: Set<UUID>) throws {
+        guard let index = catalog.eventRecords.firstIndex(where: { $0.id == eventID }),
+              catalog.eventRecords[index].hostID == profiles.profile.id else {
+            throw AppError.unavailable("Only the host can complete this event.")
+        }
+        let event = catalog.eventRecords[index]
+        if event.status == .completed { return }
+        guard event.status == .scheduled, event.startsAt <= .now else {
+            throw AppError.unavailable("You can complete the event after it starts.")
+        }
+
+        var rows = roster[eventID, default: []]
+        let going = Set(rows.filter { $0.status == .going }.map(\.userID))
+        guard checkedIn.isSubset(of: going) else {
+            throw AppError.unavailable("An attendee is no longer on the check-in list.")
+        }
+
+        var paid = 0
+        for rowIndex in rows.indices {
+            let userID = rows[rowIndex].userID
+            if rows[rowIndex].status == .going && checkedIn.contains(userID) {
+                rows[rowIndex].status = .attended
+                let balance = otherBalances[userID, default: 3]
+                let canPay = balance >= event.creditCost
+                if canPay {
+                    otherBalances[userID] = balance - event.creditCost
+                    paid += 1
+                }
+                record(
+                    userID: userID, eventID: eventID, amount: canPay ? -event.creditCost : 0,
+                    reason: canPay ? .eventAttendee : .eventUnpaid
+                )
+            } else if rows[rowIndex].isActive {
+                rows[rowIndex].status = .cancelled
+            }
+        }
+        let earnings = CreditRules.eventEarnings(paidAttendees: paid, capacity: event.capacity, cost: event.creditCost)
+        profiles.profile.credits += earnings
+        record(userID: event.hostID, eventID: eventID, amount: earnings, reason: .eventHost)
+        roster[eventID] = rows
+        catalog.eventRecords[index].status = .completed
+        catalog.eventRecords[index].attendeeCount = checkedIn.count
+    }
+
+    func cancelHostedEvent(eventID: UUID) throws {
+        guard let index = catalog.eventRecords.firstIndex(where: {
+            $0.id == eventID && $0.hostID == profiles.profile.id
+        }) else {
+            throw AppError.unavailable("Only the host can cancel this event.")
+        }
+        if catalog.eventRecords[index].status == .cancelled { return }
+        _ = try bookableEvent(eventID)
+        catalog.eventRecords[index].status = .cancelled
+        catalog.eventRecords[index].attendeeCount = 0
+        roster[eventID] = roster[eventID, default: []].map { row in
+            var row = row
+            if row.isActive { row.status = .cancelled }
+            return row
+        }
+    }
+
+    private func record(userID: UUID, eventID: UUID, amount: Int, reason: CreditTransaction.Reason) {
+        transactions.append(CreditTransaction(
+            id: UUID(), userID: userID, eventID: eventID, sessionID: nil,
+            amount: amount, reason: reason, createdAt: .now
+        ))
     }
 
     private func bookableEvent(_ eventID: UUID) throws -> Int {

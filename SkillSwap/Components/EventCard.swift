@@ -5,9 +5,11 @@ struct EventCard: View {
     let category: SkillCategory
     let organizer: String?
 
+    var coverData: Data?
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            CoverView(url: event.coverURL, category: category)
+            CoverView(url: event.coverURL, category: category, localPhoto: coverData)
                 .overlay(alignment: .topTrailing) {
                     Text(event.creditLabel)
                         .font(Theme.Typography.meta)

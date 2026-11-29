@@ -456,7 +456,7 @@ end;
 $$;
 
 create function public.my_rsvps()
-returns table (event_id uuid, user_id uuid, status text, created_at timestamptz, position bigint)
+returns table (event_id uuid, user_id uuid, status text, created_at timestamptz, "position" bigint)
 language sql stable security definer set search_path = ''
 as $$
     select r.event_id, r.user_id, r.status, r.created_at,
@@ -497,5 +497,189 @@ grant execute on function public.is_group_member(uuid), public.can_view_event_at
     public.join_group(uuid), public.leave_group(uuid), public.rsvp_event(uuid), public.cancel_rsvp(uuid),
     public.my_rsvps(), public.get_event_attendees(uuid), public.get_group_members(uuid)
 to authenticated;
+
+create table public.credit_transactions (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references public.profiles(id) on delete cascade,
+    event_id uuid references public.events(id) on delete cascade,
+    session_id uuid,
+    amount integer not null,
+    reason text not null check (reason in ('event_host', 'event_attendee', 'event_unpaid', 'session_teacher', 'session_learner')),
+    created_at timestamptz not null default now(),
+    check (num_nonnulls(event_id, session_id) = 1)
+);
+alter table public.credit_transactions enable row level security;
+create unique index credit_event_member on public.credit_transactions (event_id, user_id) where event_id is not null;
+create unique index credit_session_member on public.credit_transactions (session_id, user_id) where session_id is not null;
+create index credit_history on public.credit_transactions (user_id, created_at desc);
+
+create function public.create_group(p_values jsonb) returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    owner_id uuid := auth.uid();
+    group_id uuid := coalesce((p_values ->> 'id')::uuid, gen_random_uuid());
+    skill_id integer := (p_values ->> 'skill_id')::integer;
+    category text;
+begin
+    if owner_id is null then raise exception 'Sign in to continue'; end if;
+    if exists (select 1 from public.groups g where g.id = group_id and g.created_by = owner_id) then
+        return group_id;
+    end if;
+    select s.category into category from public.skills s where s.id = skill_id;
+    if category is null or coalesce(length(btrim(p_values ->> 'name')), 0) not between 1 and 120
+        or coalesce(length(btrim(p_values ->> 'city')), 0) not between 1 and 120
+        or coalesce(length(btrim(p_values ->> 'description')), 0) = 0
+    then raise exception 'Complete the group details before publishing'; end if;
+
+    insert into public.groups (id, name, description, skill_id, category, city, cover_url, is_online, created_by, member_count)
+    values (group_id, btrim(p_values ->> 'name'), btrim(p_values ->> 'description'), skill_id, category,
+        btrim(p_values ->> 'city'), p_values ->> 'cover_url', coalesce((p_values ->> 'is_online')::boolean, false), owner_id, 1)
+    on conflict (id) do nothing;
+    if not exists (select 1 from public.groups g where g.id = group_id and g.created_by = owner_id) then
+        raise exception 'Group unavailable';
+    end if;
+
+    insert into public.group_members (group_id, user_id, role) values (group_id, owner_id, 'organizer')
+    on conflict on constraint group_members_pkey do nothing;
+    return group_id;
+end;
+$$;
+
+create function public.create_event(p_values jsonb) returns uuid
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    owner_id uuid := auth.uid();
+    new_id uuid := coalesce((p_values ->> 'id')::uuid, gen_random_uuid());
+    target_group uuid := (p_values ->> 'group_id')::uuid;
+    skill integer := (p_values ->> 'skill_id')::integer;
+    event_mode text := p_values ->> 'mode';
+    starts timestamptz := (p_values ->> 'starts_at')::timestamptz;
+    duration integer := coalesce((p_values ->> 'duration_min')::integer, 60);
+    capacity integer := coalesce((p_values ->> 'capacity')::integer, 10);
+    cost integer := coalesce((p_values ->> 'credit_cost')::integer, 1);
+    latitude double precision := (p_values ->> 'lat')::double precision;
+    longitude double precision := (p_values ->> 'lng')::double precision;
+begin
+    if owner_id is null then raise exception 'Sign in to continue'; end if;
+    if exists (select 1 from public.events e where e.id = new_id and e.host_id = owner_id) then
+        return new_id;
+    end if;
+    if target_group is not null then
+        perform 1 from public.groups g where g.id = target_group for update;
+        if not found or not exists (
+            select 1 from public.group_members m
+            where m.group_id = target_group and m.user_id = owner_id and m.role = 'organizer'
+        ) then raise exception 'Only organizers can publish events in this group'; end if;
+    end if;
+    if skill is null or not exists (select 1 from public.skills s where s.id = skill)
+        or coalesce(length(btrim(p_values ->> 'title')), 0) not between 1 and 120
+        or coalesce(length(btrim(p_values ->> 'description')), 0) = 0
+        or starts is null or starts <= clock_timestamp()
+        or duration not between 15 and 720 or capacity not between 2 and 100 or cost not between 1 and 3
+        or event_mode is null or event_mode not in ('online', 'in_person')
+    then raise exception 'Complete the event details before publishing'; end if;
+    if event_mode = 'in_person' and (
+        coalesce(length(btrim(p_values ->> 'venue_name')), 0) = 0
+        or coalesce(length(btrim(p_values ->> 'address')), 0) = 0
+        or latitude is null or latitude not between -90 and 90
+        or longitude is null or longitude not between -180 and 180
+    ) then raise exception 'Enter a venue and pin its address'; end if;
+
+    insert into public.events (
+        id, group_id, host_id, skill_id, title, description, cover_url, mode, venue_name, address,
+        lat, lng, meeting_link, starts_at, duration_min, capacity, credit_cost
+    ) values (
+        new_id, target_group, owner_id, skill, btrim(p_values ->> 'title'), btrim(p_values ->> 'description'),
+        p_values ->> 'cover_url', event_mode,
+        case when event_mode = 'in_person' then btrim(p_values ->> 'venue_name') end,
+        case when event_mode = 'in_person' then btrim(p_values ->> 'address') end,
+        case when event_mode = 'in_person' then latitude end,
+        case when event_mode = 'in_person' then longitude end,
+        case when event_mode = 'online' then 'https://meet.jit.si/SkillSwap-' || new_id::text end,
+        starts, duration, capacity, cost
+    ) on conflict (id) do nothing;
+    if not exists (select 1 from public.events e where e.id = new_id and e.host_id = owner_id) then
+        raise exception 'Event unavailable';
+    end if;
+    return new_id;
+end;
+$$;
+
+create function public.complete_event(p_event_id uuid, p_attendee_ids uuid[] default null) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    owner_id uuid := auth.uid();
+    event public.events%rowtype;
+    checked_in uuid[];
+    attendee uuid;
+    delta integer;
+    earnings integer := 0;
+begin
+    select * into event from public.events where id = p_event_id for update;
+    if not found or owner_id is null or event.host_id <> owner_id then
+        raise exception 'Only the host can complete this event';
+    end if;
+    if event.status = 'completed' then return; end if;
+    if event.status <> 'scheduled' or event.starts_at > clock_timestamp() then
+        raise exception 'You can complete the event after it starts';
+    end if;
+
+    select coalesce(array_agg(r.user_id order by r.user_id), '{}') into checked_in
+    from public.rsvps r
+    where r.event_id = p_event_id and r.status = 'going'
+      and (p_attendee_ids is null or r.user_id = any(p_attendee_ids));
+    if p_attendee_ids is not null and not (p_attendee_ids <@ checked_in) then
+        raise exception 'An attendee is no longer on the check-in list';
+    end if;
+
+    perform p.id from public.profiles p
+    where p.id = owner_id or p.id = any(checked_in)
+    order by p.id for update;
+    foreach attendee in array checked_in loop
+        update public.profiles set credits = credits - event.credit_cost
+        where id = attendee and credits >= event.credit_cost;
+        delta := case when found then -event.credit_cost else 0 end;
+        earnings := earnings - delta;
+        insert into public.credit_transactions (user_id, event_id, amount, reason)
+        values (attendee, p_event_id, delta, case when delta = 0 then 'event_unpaid' else 'event_attendee' end);
+    end loop;
+
+    update public.profiles set credits = credits + earnings where id = owner_id;
+    insert into public.credit_transactions (user_id, event_id, amount, reason)
+    values (owner_id, p_event_id, earnings, 'event_host');
+    update public.rsvps
+    set status = case when user_id = any(checked_in) then 'attended' else 'cancelled' end
+    where event_id = p_event_id and status in ('going', 'waitlist');
+    update public.events set status = 'completed', attendee_count = cardinality(checked_in) where id = p_event_id;
+end;
+$$;
+
+create function public.cancel_event(p_event_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    owner_id uuid := auth.uid();
+    event public.events%rowtype;
+begin
+    select * into event from public.events where id = p_event_id for update;
+    if not found or owner_id is null or event.host_id <> owner_id then
+        raise exception 'Only the host can cancel this event';
+    end if;
+    if event.status = 'cancelled' then return; end if;
+    if event.status <> 'scheduled' or event.starts_at <= clock_timestamp() then
+        raise exception 'Events can be cancelled before they start';
+    end if;
+    update public.rsvps set status = 'cancelled' where event_id = p_event_id and status in ('going', 'waitlist');
+    update public.events set status = 'cancelled', attendee_count = 0 where id = p_event_id;
+end;
+$$;
+
+revoke all on function public.create_group(jsonb), public.create_event(jsonb),
+    public.complete_event(uuid, uuid[]), public.cancel_event(uuid) from public, anon, authenticated;
+grant execute on function public.create_group(jsonb), public.create_event(jsonb),
+    public.complete_event(uuid, uuid[]), public.cancel_event(uuid) to authenticated;
 
 commit;

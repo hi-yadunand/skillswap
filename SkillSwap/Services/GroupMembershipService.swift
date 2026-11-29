@@ -30,21 +30,21 @@ struct MockGroupMembershipService: GroupMembershipService {
     let onboarding: MockOnboardingService
 
     func join(groupID: UUID) async throws {
-        guard catalog.seed.groups.contains(where: { $0.id == groupID }) else {
+        guard catalog.groupRecords.contains(where: { $0.id == groupID }) else {
             throw AppError.unavailable("This group is unavailable.")
         }
         onboarding.setMembership(groupID: groupID, joined: true)
     }
 
     func leave(groupID: UUID) async throws {
-        if catalog.seed.groups.contains(where: { $0.id == groupID && $0.createdBy == profiles.profile.id }) {
+        if catalog.groupRecords.contains(where: { $0.id == groupID && $0.createdBy == profiles.profile.id }) {
             throw AppError.unavailable("The group creator needs to stay an organizer.")
         }
         onboarding.setMembership(groupID: groupID, joined: false)
     }
 
     func members(groupID: UUID) async throws -> [Participant] {
-        guard let group = catalog.seed.groups.first(where: { $0.id == groupID }),
+        guard let group = catalog.groupRecords.first(where: { $0.id == groupID }),
               try await onboarding.preferences().groups.contains(groupID) else { return [] }
         let user = profiles.profile
         let organizer = catalog.seed.people.first { $0.id == group.createdBy }

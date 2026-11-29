@@ -10,7 +10,7 @@ Seeded mock services support Demo mode from Phase 1, and live services use Supab
 
 ## Current phase
 
-Phases 1 through 4 build without warnings. All nine tests pass on the iPhone 17 Pro simulator. Phase 4 adds event and group details, membership, RSVPs and FIFO waitlists, maps, event sharing, EventKit calendar entry, and local reminders. Phase 5 adds creation, host check-in, credit settlement, and the wallet. Live auth, SQL, and Storage still require a configured Supabase project for integration testing.
+Phases 1 through 5 build without warnings. All 12 tests pass on the iPhone 17 Pro simulator. Phase 5 adds event and group creation, venue geocoding, host check-in and cancellation, event credit settlement, and the wallet. Phase 6 adds chat, reporting, blocking, and reviews. A local PostgreSQL harness exercised onboarding, access rules, waitlist promotion, and repeat settlement using synthetic accounts. Live Auth, Storage, and provider behavior still require the owner's Supabase project.
 
 ## Environment
 
@@ -57,3 +57,5 @@ After each phase, regenerate the project, build and test on an available iPhone 
 - Sort Explore's Nearest results by the member's city, then online availability and start time. This gives members useful ordering before any map interaction.
 - Close RSVP changes at the start time. Keep credits available until settlement and promote the longest-waiting attendee when a place opens.
 - Schedule local reminders for going RSVPs. Refresh on foreground entry so a promotion can schedule reminders on the device.
+- Give each creation draft a stable ID so publishing can be retried. For host completion, check in confirmed attendees, record unpaid attendance, and settle credits within one Postgres transaction.
+- Use project-local pglast and PGlite under ignored `DerivedData` for SQL syntax and behavior checks with synthetic Auth and Storage schemas. The app's only direct third-party dependency is `supabase-swift`.

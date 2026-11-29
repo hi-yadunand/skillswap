@@ -32,4 +32,17 @@ create policy avatars_update_own on storage.objects for update to authenticated
     using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text)
     with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
+revoke all on public.credit_transactions from anon, authenticated;
+grant select on public.credit_transactions to authenticated;
+create policy credit_history_read on public.credit_transactions for select to authenticated
+    using (user_id = (select auth.uid()));
+
+create policy covers_insert_own on storage.objects for insert to authenticated
+    with check (bucket_id = 'covers' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy covers_select_own on storage.objects for select to authenticated
+    using (bucket_id = 'covers' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy covers_update_own on storage.objects for update to authenticated
+    using (bucket_id = 'covers' and (storage.foldername(name))[1] = (select auth.uid())::text)
+    with check (bucket_id = 'covers' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
 commit;

@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class AppState {
-    private(set) var profile: Profile?
+    var profile: Profile?
     private(set) var events: [Event] = []
     private(set) var groups: [Group] = []
     private(set) var skills: [Skill] = []
@@ -13,6 +13,7 @@ final class AppState {
     private(set) var recommendedGroups: [Group] = []
     var onboardingPreferences = OnboardingPreferences()
     private(set) var demoPhoto: Data?
+    var demoCovers: [UUID: Data] = [:]
     private(set) var isDemo = false
     private(set) var isBusy = false
     private(set) var notice: String?
@@ -39,7 +40,8 @@ final class AppState {
                 skills: LiveSkillService(client: client),
                 onboarding: LiveOnboardingService(client: client),
                 rsvps: LiveRsvpService(client: client),
-                memberships: LiveGroupMembershipService(client: client)
+                memberships: LiveGroupMembershipService(client: client),
+                management: LiveEventManagementService(client: client)
             )
             live = services
             active = services
@@ -68,14 +70,16 @@ final class AppState {
             let profiles = MockProfileService(profile: seed.profile)
             let catalog = MockCatalogService(seed: seed)
             let onboarding = MockOnboardingService(profiles: profiles)
+            let rsvps = MockRsvpService(catalog: catalog, profiles: profiles)
             let services = Services(
                 auth: MockAuthService(userID: seed.profile.id),
                 profile: profiles,
                 catalog: catalog,
                 skills: MockSkillService(),
                 onboarding: onboarding,
-                rsvps: MockRsvpService(catalog: catalog, profiles: profiles),
-                memberships: MockGroupMembershipService(catalog: catalog, profiles: profiles, onboarding: onboarding)
+                rsvps: rsvps,
+                memberships: MockGroupMembershipService(catalog: catalog, profiles: profiles, onboarding: onboarding),
+                management: MockEventManagementService(catalog: catalog, profiles: profiles, onboarding: onboarding, rsvps: rsvps)
             )
             try await self.openProfile(id: seed.profile.id, services: services)
             self.active = services
@@ -125,6 +129,9 @@ final class AppState {
             let previous = self.rsvps
             self.rsvps = try await active.rsvps.entries()
             self.onboardingPreferences = try await active.onboarding.preferences()
+            if let userID = self.profile?.id {
+                self.profile = try await active.profile.currentProfile(userID: userID)
+            }
             try await self.loadCatalog(using: active.catalog, profile: self.profile)
             try await self.syncReminders(previous: previous)
         }
@@ -177,6 +184,7 @@ final class AppState {
             self.recommendedGroups = []
             self.onboardingPreferences = OnboardingPreferences()
             self.demoPhoto = nil
+            self.demoCovers = [:]
             self.isDemo = false
             self.notice = nil
             for entry in self.rsvps { self.notifications.remove(for: entry.eventID) }
@@ -247,5 +255,6 @@ final class AppState {
         let onboarding: any OnboardingService
         let rsvps: any RsvpService
         let memberships: any GroupMembershipService
+        let management: any EventManagementService
     }
 }

@@ -50,15 +50,15 @@ extension AppState {
         }
     }
 
-    func loadAttendees(eventID: UUID) async -> [Participant] {
-        guard let active else { return [] }
+    func loadAttendees(eventID: UUID) async -> [Participant]? {
+        guard let active else { return nil }
         do {
             return try await active.rsvps.attendees(eventID: eventID)
         } catch is CancellationError {
-            return []
+            return nil
         } catch {
             presentedError = .operationFailed("Couldn’t load the attendee list. Please try again.")
-            return []
+            return nil
         }
     }
 

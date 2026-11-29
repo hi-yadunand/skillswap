@@ -70,11 +70,17 @@ struct HomeView: View {
     }
 
     private var credits: some View {
-        Label("\(profile.credits) credits", systemImage: "circle.hexagongrid.fill")
-            .font(Theme.Typography.meta)
-            .padding(.horizontal, Theme.Spacing.m)
-            .padding(.vertical, Theme.Spacing.s)
-            .background(Theme.Colors.surface, in: Capsule())
+        NavigationLink {
+            WalletView(state: state)
+        } label: {
+            Label("\(profile.credits) credits", systemImage: "circle.hexagongrid.fill")
+                .foregroundStyle(Theme.Colors.textPrimary)
+        }
+        .font(Theme.Typography.meta)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.s)
+        .background(Theme.Colors.surface, in: Capsule())
+        .accessibilityLabel("Wallet, \(profile.credits) credits")
     }
 
     private var nearby: [Event] {

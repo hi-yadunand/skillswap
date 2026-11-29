@@ -49,7 +49,7 @@ struct DemoSeed {
                 photoURL: nil, isVerified: false, averageRating: 4.7, reviewCount: 9
             )
         }
-        events = [
+        var fixtures = [
             Self.event(groups[0], "Beginner Guitar Jam", "Cubbon Park", now, days: 1, capacity: 12, going: 9),
             Self.event(groups[1], "Intro to Figma", nil, now, days: 2, capacity: 10, going: 7),
             Self.event(groups[2], "Build your first Python script", "Koramangala", now, days: 3, capacity: 8, going: 8),
@@ -63,6 +63,12 @@ struct DemoSeed {
             Self.event(groups[2], "Python starter night", "Koramangala", now, days: -3),
             Self.event(groups[4], "Learn chess openings", "Jayanagar", now, days: -7)
         ]
+        if let index = fixtures.firstIndex(where: { $0.title == "Python starter night" }) {
+            fixtures[index].groupID = nil
+            fixtures[index].hostID = profile.id
+            fixtures[index].status = .scheduled
+        }
+        events = fixtures
     }
 
     private static func group(
@@ -75,23 +81,28 @@ struct DemoSeed {
         )
     }
 
+    static func location(for address: String) -> Coordinate? {
+        let pins: [(String, Double, Double)] = [
+            ("Cubbon Park", 12.9763, 77.5929), ("Koramangala", 12.9352, 77.6245),
+            ("Jayanagar", 12.9250, 77.5938), ("Indiranagar", 12.9784, 77.6408),
+            ("Malleswaram", 13.0020, 77.5647), ("JP Nagar", 12.9063, 77.5857)
+        ]
+        guard let pin = pins.first(where: { address.localizedCaseInsensitiveContains($0.0) }) else { return nil }
+        return Coordinate(latitude: pin.1, longitude: pin.2)
+    }
+
     private static func event(
         _ group: Group, _ title: String, _ venue: String?, _ now: Date,
         days: Int, capacity: Int = 12, going: Int = 4
     ) -> Event {
         let id = UUID()
         let start = Calendar.current.date(byAdding: .day, value: days, to: now) ?? now
-        let pins: [String: (Double, Double)] = [
-            "Cubbon Park": (12.9763, 77.5929), "Koramangala": (12.9352, 77.6245),
-            "Jayanagar": (12.9250, 77.5938), "Indiranagar": (12.9784, 77.6408),
-            "Malleswaram": (13.0020, 77.5647), "JP Nagar": (12.9063, 77.5857)
-        ]
-        let coordinate = venue.flatMap { pins[$0] }
+        let coordinate = venue.flatMap { location(for: $0) }
         return Event(
             id: id, groupID: group.id, hostID: group.createdBy, skillID: group.skillID,
             title: title, description: group.description, coverURL: nil,
             mode: venue == nil ? .online : .inPerson, venueName: venue, address: nil,
-            lat: coordinate?.0, lng: coordinate?.1,
+            lat: coordinate?.latitude, lng: coordinate?.longitude,
             meetingLink: venue == nil ? URL(string: "https://meet.jit.si/SkillSwap-\(id)") : nil,
             startsAt: start, durationMinutes: 60, capacity: capacity,
             creditCost: 1, attendeeCount: going, status: days < 0 ? .completed : .scheduled

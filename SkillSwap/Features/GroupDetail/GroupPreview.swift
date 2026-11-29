@@ -13,7 +13,7 @@ struct GroupPreview: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                CoverView(url: group.coverURL, category: group.category)
+                CoverView(url: group.coverURL, category: group.category, localPhoto: state.demoCovers[group.id])
                 Text(group.name).font(Theme.Typography.screenTitle).foregroundStyle(Theme.Colors.brandDeep)
                 Text("\(group.memberCount) members · \(group.city)")
                     .font(Theme.Typography.meta)
@@ -24,6 +24,8 @@ struct GroupPreview: View {
                     } label: {
                         Label("Organized by \(organizer.name)", systemImage: "person")
                     }
+                } else if group.createdBy == state.profile?.id {
+                    Label("Organized by you", systemImage: "person")
                 }
                 PrimaryButton(title: isJoined ? "Joined" : "Join group") {
                     if isJoined {
