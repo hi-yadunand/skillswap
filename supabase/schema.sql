@@ -11,7 +11,10 @@ create table public.profiles (
     credits integer not null default 3 check (credits >= 0),
     avg_rating numeric(2,1) not null default 0 check (avg_rating between 0 and 5),
     review_count integer not null default 0 check (review_count >= 0),
-    created_at timestamptz not null default now()
+    created_at timestamptz not null default now(),
+    onboarded_at timestamptz,
+    time_zone text not null default 'Asia/Kolkata',
+    interest_categories text[] not null default '{}'
 );
 
 create table public.skills (
@@ -87,11 +90,11 @@ for each row execute function public.handle_new_user();
 create function public.my_profile()
 returns table (
     id uuid, name text, city text, bio text, photo_url text,
-    is_verified boolean, credits integer, avg_rating numeric, review_count integer
+    is_verified boolean, credits integer, avg_rating numeric, review_count integer, onboarded_at timestamptz
 )
 language sql stable security definer set search_path = ''
 as $$
-    select p.id, p.name, p.city, p.bio, p.photo_url, p.is_verified, p.credits, p.avg_rating, p.review_count
+    select p.id, p.name, p.city, p.bio, p.photo_url, p.is_verified, p.credits, p.avg_rating, p.review_count, p.onboarded_at
     from public.profiles p
     where p.id = (select auth.uid());
 $$;
@@ -99,5 +102,170 @@ $$;
 revoke all on function public.handle_new_user() from public, anon, authenticated;
 revoke all on function public.my_profile() from public, anon, authenticated;
 grant execute on function public.my_profile() to authenticated;
+
+create table public.user_skills (
+    id bigint generated always as identity primary key,
+    user_id uuid not null references public.profiles(id) on delete cascade,
+    skill_id integer not null references public.skills(id),
+    type text not null check (type in ('teach', 'learn')),
+    level text not null check (level in ('beginner', 'intermediate', 'advanced')),
+    unique (user_id, skill_id, type)
+);
+
+create table public.availability (
+    id bigint generated always as identity primary key,
+    user_id uuid not null references public.profiles(id) on delete cascade,
+    day_of_week integer not null check (day_of_week between 0 and 6),
+    start_time time not null,
+    end_time time not null,
+    check (start_time < end_time),
+    unique (user_id, day_of_week, start_time)
+);
+
+create table public.group_members (
+    group_id uuid not null references public.groups(id) on delete cascade,
+    user_id uuid not null references public.profiles(id) on delete cascade,
+    role text not null check (role in ('member', 'organizer')),
+    joined_at timestamptz not null default now(),
+    primary key (group_id, user_id)
+);
+
+alter table public.user_skills enable row level security;
+alter table public.availability enable row level security;
+alter table public.group_members enable row level security;
+
+create function public.save_onboarding(
+    p_name text, p_city text, p_photo_url text, p_teaches jsonb, p_learns integer[],
+    p_interests text[], p_availability jsonb, p_time_zone text, p_groups uuid[]
+)
+returns table (
+    id uuid, name text, city text, bio text, photo_url text,
+    is_verified boolean, credits integer, avg_rating numeric, review_count integer,
+    onboarded_at timestamptz
+)
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    requested_group uuid;
+begin
+    if member_id is null then
+        raise exception 'Sign in to continue';
+    end if;
+    if coalesce(length(btrim(p_name)), 0) not between 1 and 120
+        or coalesce(length(btrim(p_city)), 0) not between 1 and 120
+        or coalesce(cardinality(p_learns), 0) = 0
+        or coalesce(cardinality(p_groups), 0) > 50
+        or not exists (select 1 from pg_catalog.pg_timezone_names where pg_timezone_names.name = p_time_zone)
+    then
+        raise exception 'Enter a name and city and select at least one skill to learn';
+    end if;
+    if exists (
+        select 1 from unnest(p_interests) as interest(value)
+        where interest.value is null or interest.value not in (
+            'Music', 'Coding', 'Cooking', 'Languages', 'Design', 'Fitness',
+            'Academics', 'Photography', 'Business', 'Crafts'
+        )
+    ) then
+        raise exception 'Choose valid interest categories';
+    end if;
+    if exists (
+        select 1
+        from jsonb_to_recordset(p_availability) as slot(day_of_week integer, start_minute integer, end_minute integer)
+        where day_of_week is null or day_of_week not between 0 and 6
+           or start_minute is null or start_minute not between 0 and 1439
+           or end_minute is null or end_minute not between 1 and 1440 or start_minute >= end_minute
+    ) then
+        raise exception 'Enter valid availability intervals';
+    end if;
+    if exists (
+        select 1
+        from jsonb_array_elements(p_availability) with ordinality as first_slot(value, position)
+        join jsonb_array_elements(p_availability) with ordinality as second_slot(value, position)
+            on first_slot.position < second_slot.position
+           and first_slot.value ->> 'day_of_week' = second_slot.value ->> 'day_of_week'
+           and (first_slot.value ->> 'start_minute')::integer < (second_slot.value ->> 'end_minute')::integer
+           and (second_slot.value ->> 'start_minute')::integer < (first_slot.value ->> 'end_minute')::integer
+    ) then
+        raise exception 'Enter non-overlapping availability intervals';
+    end if;
+
+    update public.profiles p set
+        name = btrim(p_name), city = btrim(p_city),
+        photo_url = p_photo_url, interest_categories = coalesce(p_interests, '{}'),
+        time_zone = p_time_zone, onboarded_at = coalesce(p.onboarded_at, now())
+    where p.id = member_id;
+    if not found then
+        raise exception 'Profile unavailable';
+    end if;
+
+    delete from public.user_skills where user_id = member_id;
+    insert into public.user_skills (user_id, skill_id, type, level)
+    select member_id, skill_key::integer, 'teach', skill_level
+    from jsonb_each_text(p_teaches) as item(skill_key, skill_level);
+    insert into public.user_skills (user_id, skill_id, type, level)
+    select member_id, skill_id, 'learn', 'beginner'
+    from (select distinct unnest(p_learns) as skill_id) requested;
+
+    delete from public.availability where user_id = member_id;
+    insert into public.availability (user_id, day_of_week, start_time, end_time)
+    select member_id, day_of_week, time '00:00' + start_minute * interval '1 minute',
+        case when end_minute = 1440 then time '24:00'
+             else time '00:00' + end_minute * interval '1 minute' end
+    from jsonb_to_recordset(p_availability) as slot(day_of_week integer, start_minute integer, end_minute integer);
+
+    for requested_group in select distinct unnest(p_groups) order by 1 loop
+        perform 1 from public.groups g where g.id = requested_group for update;
+        if not found then
+            raise exception 'A selected group is unavailable';
+        end if;
+        insert into public.group_members (group_id, user_id, role)
+        values (requested_group, member_id, 'member')
+        on conflict (group_id, user_id) do nothing;
+        if found then
+            update public.groups g set member_count = member_count + 1 where g.id = requested_group;
+        end if;
+    end loop;
+
+    return query select * from public.my_profile();
+end;
+$$;
+
+revoke all on function public.save_onboarding(text, text, text, jsonb, integer[], text[], jsonb, text, uuid[])
+    from public, anon, authenticated;
+grant execute on function public.save_onboarding(text, text, text, jsonb, integer[], text[], jsonb, text, uuid[])
+    to authenticated;
+
+create function public.my_onboarding_preferences() returns jsonb
+language sql stable security definer set search_path = ''
+as $$
+    select jsonb_build_object(
+        'teaches', coalesce((
+            select jsonb_object_agg(u.skill_id, u.level)
+            from public.user_skills u where u.user_id = p.id and u.type = 'teach'
+        ), '{}'),
+        'learns', coalesce((
+            select jsonb_agg(u.skill_id order by u.skill_id)
+            from public.user_skills u where u.user_id = p.id and u.type = 'learn'
+        ), '[]'),
+        'interests', to_jsonb(p.interest_categories),
+        'availability', coalesce((
+            select jsonb_agg(jsonb_build_object(
+                'day_of_week', a.day_of_week,
+                'start_minute', (extract(epoch from a.start_time) / 60)::integer,
+                'end_minute', (extract(epoch from a.end_time) / 60)::integer
+            ) order by a.day_of_week, a.start_time)
+            from public.availability a where a.user_id = p.id
+        ), '[]'),
+        'groups', coalesce((
+            select jsonb_agg(m.group_id)
+            from public.group_members m where m.user_id = p.id
+        ), '[]')
+    )
+    from public.profiles p where p.id = (select auth.uid());
+$$;
+
+revoke all on function public.my_onboarding_preferences() from public, anon, authenticated;
+grant execute on function public.my_onboarding_preferences() to authenticated;
 
 commit;

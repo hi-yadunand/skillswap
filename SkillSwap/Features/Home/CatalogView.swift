@@ -24,6 +24,21 @@ struct CatalogView: View {
 
             NavigationStack {
                 List {
+                    if let data = state.demoPhoto, let image = UIImage(data: data) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: Theme.Size.photoPreview)
+                            .accessibilityLabel("Profile photo")
+                    } else if let url = profile.photoURL {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFit()
+                        } placeholder: {
+                            ProgressView()
+                        }
+                        .frame(maxHeight: Theme.Size.photoPreview)
+                        .accessibilityLabel("Profile photo")
+                    }
                     Text(profile.name)
                         .font(Theme.Typography.sectionTitle)
                         .foregroundStyle(Theme.Colors.brandDeep)

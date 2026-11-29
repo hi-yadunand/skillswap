@@ -10,7 +10,7 @@ Seeded mock services support Demo mode from Phase 1, and live services use Supab
 
 ## Current phase
 
-Phase 1 builds without warnings. All three foundation tests passed, covering configuration, IST date formatting, and opening and exiting Demo mode without Supabase. Phase 2 adds onboarding and the full seed catalog. Live auth and database behavior still require a configured Supabase project.
+Phases 1 and 2 build without warnings. All five tests pass on the iPhone 17 Pro simulator. Phase 2 adds onboarding, skill and interest selections, weekly availability, profile photos, and first group memberships. Demo mode and the Supabase seed each include 60 skills, eight groups, and 12 events. Phase 3 adds Home, Explore, and recommendations. Live auth, SQL, and Storage still require a configured Supabase project for integration testing.
 
 ## Environment
 
@@ -52,3 +52,5 @@ After each phase, regenerate the project, build and test on an available iPhone 
 - Keep `Config.xcconfig` local and commit `Config.example.xcconfig`. Use the Supabase anon key in the app.
 - Use `supabase-swift` for live access and protocol-backed mocks for demos and previews.
 - Skip App Intents metadata extraction for the app and test targets. SkillSwap actions run inside the app.
+- Store recurring availability as local weekday and time intervals alongside the member's time zone. Convert booked dates to UTC for persistence.
+- Apply onboarding profile, skills, availability, interests, and group memberships together in one RPC. Demo mode keeps these preferences in the active session.

@@ -6,7 +6,11 @@ struct RootView: View {
     var body: some View {
         SwiftUI.Group {
             if let profile = state.profile {
-                CatalogView(state: state, profile: profile)
+                if profile.onboardedAt == nil {
+                    OnboardingView(state: state, profile: profile)
+                } else {
+                    CatalogView(state: state, profile: profile)
+                }
             } else {
                 AuthView(state: state)
             }

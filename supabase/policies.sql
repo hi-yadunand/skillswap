@@ -10,4 +10,19 @@ create policy skills_read on public.skills for select to authenticated using (tr
 create policy groups_read on public.groups for select to authenticated using (true);
 create policy events_read on public.events for select to authenticated using (true);
 
+revoke all on public.user_skills, public.availability, public.group_members from anon, authenticated;
+grant select on public.user_skills, public.availability, public.group_members to authenticated;
+
+create policy user_skills_read on public.user_skills for select to authenticated using (true);
+create policy availability_read on public.availability for select to authenticated using (auth.uid() = user_id);
+create policy memberships_read_own on public.group_members for select to authenticated using (auth.uid() = user_id);
+
+create policy avatars_insert_own on storage.objects for insert to authenticated
+    with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy avatars_select_own on storage.objects for select to authenticated
+    using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy avatars_update_own on storage.objects for update to authenticated
+    using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text)
+    with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
 commit;

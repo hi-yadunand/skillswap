@@ -49,6 +49,7 @@ enum Theme {
     }
 
     enum Size {
+        static let photoPreview: CGFloat = 120
         static let eventCoverRatio: CGFloat = 16.0 / 9
         static let control: CGFloat = 44, button: CGFloat = 48, border: CGFloat = 1
     }

@@ -7,6 +7,9 @@ final class AppState {
     private(set) var profile: Profile?
     private(set) var events: [Event] = []
     private(set) var groups: [Group] = []
+    private(set) var skills: [Skill] = []
+    private(set) var onboardingPreferences = OnboardingPreferences()
+    private(set) var demoPhoto: Data?
     private(set) var isDemo = false
     private(set) var isBusy = false
     private(set) var notice: String?
@@ -17,6 +20,8 @@ final class AppState {
     private var started = false
 
     var isConfigured: Bool { live != nil }
+    var learnedSkillIDs: Set<Int> { onboardingPreferences.learns }
+    var joinedGroupIDs: Set<UUID> { onboardingPreferences.groups }
 
     init(config: Config? = Config.load()) {
         if let config {
@@ -24,7 +29,9 @@ final class AppState {
             let services = Services(
                 auth: LiveAuthService(client: client),
                 profile: LiveProfileService(client: client),
-                catalog: LiveCatalogService(client: client)
+                catalog: LiveCatalogService(client: client),
+                skills: LiveSkillService(client: client),
+                onboarding: LiveOnboardingService(client: client)
             )
             live = services
             active = services
@@ -50,10 +57,13 @@ final class AppState {
     func startDemo() async {
         await perform("Couldn’t open Demo mode. Please try again.") {
             let seed = DemoSeed()
+            let profiles = MockProfileService(profile: seed.profile)
             let services = Services(
                 auth: MockAuthService(userID: seed.profile.id),
-                profile: MockProfileService(profile: seed.profile),
-                catalog: MockCatalogService(seed: seed)
+                profile: profiles,
+                catalog: MockCatalogService(seed: seed),
+                skills: MockSkillService(),
+                onboarding: MockOnboardingService(profiles: profiles)
             )
             try await self.openProfile(id: seed.profile.id, services: services)
             self.active = services
@@ -104,6 +114,36 @@ final class AppState {
         }
     }
 
+    func loadSkills() async {
+        guard let active, skills.isEmpty else { return }
+        await perform("Couldn’t load skills. Please try again.") {
+            self.skills = try await active.skills.skills()
+        }
+    }
+
+    func finishOnboarding(_ draft: OnboardingDraft) async -> Bool {
+        guard let active, let profile, draft.isValid else { return false }
+        var saved = false
+        await perform("Couldn’t save your profile. Please try again.") {
+            self.profile = try await active.onboarding.save(draft, profile: profile)
+            let newGroups = draft.groups.subtracting(self.joinedGroupIDs)
+            self.onboardingPreferences = OnboardingPreferences(
+                teaches: draft.teaches, learns: draft.learns, interests: draft.interests,
+                availability: draft.availability, groups: self.joinedGroupIDs.union(draft.groups)
+            )
+            if self.isDemo {
+                self.demoPhoto = draft.photo ?? self.demoPhoto
+                for index in self.groups.indices where newGroups.contains(self.groups[index].id) {
+                    self.groups[index].memberCount += 1
+                }
+            } else {
+                try await self.loadCatalog(using: active.catalog)
+            }
+            saved = true
+        }
+        return saved
+    }
+
     func signOut() async {
         guard let active else { return }
         await perform("Couldn’t sign out. Please try again.") {
@@ -112,6 +152,9 @@ final class AppState {
             self.profile = nil
             self.events = []
             self.groups = []
+            self.skills = []
+            self.onboardingPreferences = OnboardingPreferences()
+            self.demoPhoto = nil
             self.isDemo = false
             self.notice = nil
         }
@@ -119,14 +162,17 @@ final class AppState {
 
     private func openProfile(id: UUID, services: Services) async throws {
         let profile = try await services.profile.currentProfile(userID: id)
-        self.profile = profile
         do {
+            if profile.onboardedAt != nil {
+                onboardingPreferences = try await services.onboarding.preferences()
+            }
             try await loadCatalog(using: services.catalog)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             presentedError = .operationFailed("Couldn’t load events and groups. Pull to refresh and try again.")
         }
+        self.profile = profile
     }
 
     private func loadCatalog(using service: CatalogService) async throws {
@@ -134,7 +180,11 @@ final class AppState {
         async let loadedGroups = service.groups()
         let catalog = try await (loadedEvents, loadedGroups)
         events = catalog.0
-        groups = catalog.1
+        groups = catalog.1.map { group in
+            var group = group
+            if isDemo && joinedGroupIDs.contains(group.id) { group.memberCount += 1 }
+            return group
+        }
     }
 
     private func perform(_ fallback: String, action: () async throws -> Void) async {
@@ -154,5 +204,7 @@ final class AppState {
         let auth: any AuthService
         let profile: any ProfileService
         let catalog: any CatalogService
+        let skills: any SkillService
+        let onboarding: any OnboardingService
     }
 }

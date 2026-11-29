@@ -10,6 +10,7 @@ struct Profile: Codable, Identifiable, Equatable {
     var credits: Int
     var averageRating: Double
     var reviewCount: Int
+    var onboardedAt: Date? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, name, city, bio, credits
@@ -17,5 +18,6 @@ struct Profile: Codable, Identifiable, Equatable {
         case isVerified = "is_verified"
         case averageRating = "avg_rating"
         case reviewCount = "review_count"
+        case onboardedAt = "onboarded_at"
     }
 }
