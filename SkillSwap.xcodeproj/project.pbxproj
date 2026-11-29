@@ -188,7 +188,7 @@
 		475B842600EB4345BC03ACF6 /* PrimaryButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimaryButton.swift; sourceTree = "<group>"; };
 		48B7EB8AEFAEFE8F272FA065 /* EmptyState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyState.swift; sourceTree = "<group>"; };
 		48CFD1AE0B47247BC5F49646 /* Availability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Availability.swift; sourceTree = "<group>"; };
-		4D28A380C4FD44355258B7F4 /* SkillSwapTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SkillSwapTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D28A380C4FD44355258B7F4 /* SkillSwapTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SkillSwapTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D7D2B4D665C82046AA59E0B /* EventManagementService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventManagementService.swift; sourceTree = "<group>"; };
 		510900C0A1BA2D678B4F6E36 /* AppError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppError.swift; sourceTree = "<group>"; };
 		531882516A119CAC29332C74 /* EditProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditProfileView.swift; sourceTree = "<group>"; };
@@ -218,7 +218,7 @@
 		83D2976135FAFBF5FB0FB2AB /* CommunityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityTests.swift; sourceTree = "<group>"; };
 		8412EFF3499FE7B914FE208E /* RsvpService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RsvpService.swift; sourceTree = "<group>"; };
 		88C135520FD4C88DB56EC5AB /* SkillSwapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillSwapApp.swift; sourceTree = "<group>"; };
-		8A35C7F26A3F1132627950B6 /* SkillSwapUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SkillSwapUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		8A35C7F26A3F1132627950B6 /* SkillSwapUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SkillSwapUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8A93CA1995EB0351F72CFBEF /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		956641F6F57FABC6297CE6A8 /* BlockedPeopleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockedPeopleView.swift; sourceTree = "<group>"; };
 		96F0D78E0E20CC2339735FB7 /* MyEventsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyEventsView.swift; sourceTree = "<group>"; };
@@ -245,7 +245,7 @@
 		C16886BBA69BD7859CFCC2E1 /* FilterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterSheet.swift; sourceTree = "<group>"; };
 		C1DB60CAFA7D89F6FB042247 /* GroupPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupPreview.swift; sourceTree = "<group>"; };
 		C87051A56E6E73B5B692AD52 /* CoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverView.swift; sourceTree = "<group>"; };
-		CE792A403D3A4115D59FE978 /* SkillSwap.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SkillSwap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CE792A403D3A4115D59FE978 /* SkillSwap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SkillSwap.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CFB698032F00F9C561DA4DAB /* CatalogGroupLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogGroupLink.swift; sourceTree = "<group>"; };
 		D251C1B7FC66A5FB449FA10D /* CommunitySafetyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunitySafetyService.swift; sourceTree = "<group>"; };
 		D52AF85A3CDB6E4ADF0C3655 /* EventCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCard.swift; sourceTree = "<group>"; };
@@ -975,12 +975,15 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = DPLA3T67BP;
 				INFOPLIST_FILE = SkillSwap/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.yadunand.skillswap;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yadunand.skillswap.dev;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
@@ -1065,12 +1068,15 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = DPLA3T67BP;
 				INFOPLIST_FILE = SkillSwap/App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.yadunand.skillswap;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yadunand.skillswap.dev;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
