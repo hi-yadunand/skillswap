@@ -1,11 +1,9 @@
-import PhotosUI
 import SwiftUI
 
 struct OnboardingView: View {
     let state: AppState
     let profile: Profile
     @State private var draft = OnboardingDraft()
-    @State private var photoItem: PhotosPickerItem?
     @State private var query = ""
     @State private var page = Page.profile
 
@@ -21,15 +19,11 @@ struct OnboardingView: View {
                 case .schedule: AvailabilityEditor(windows: $draft.availability)
                 case .groups: groupFields
                 }
-                if let nextPage {
-                    Button("Continue") { page = nextPage }
-                        .disabled(!canContinue)
-                } else {
-                    Button("Finish setup") {
-                        Task { _ = await state.finishOnboarding(draft) }
-                    }
-                    .disabled(!draft.isValid || state.isBusy)
-                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                nextButton
+                    .padding(Theme.Spacing.l)
+                    .background(Theme.Colors.background)
             }
             .navigationTitle(title)
             .toolbar {
@@ -48,7 +42,21 @@ struct OnboardingView: View {
                 draft.city = profile.city
                 await state.loadSkills()
             }
-            .task(id: photoItem) { await loadPhoto() }
+        }
+    }
+
+    @ViewBuilder
+    private var nextButton: some View {
+        if let nextPage {
+            PrimaryButton(title: "Continue") { page = nextPage }
+                .disabled(!canContinue)
+                .opacity(canContinue ? 1 : Theme.Colors.disabledOpacity)
+        } else {
+            PrimaryButton(title: "Finish setup") {
+                Task { _ = await state.finishOnboarding(draft) }
+            }
+            .disabled(!draft.isValid || state.isBusy)
+            .opacity(draft.isValid && !state.isBusy ? 1 : Theme.Colors.disabledOpacity)
         }
     }
 
@@ -85,8 +93,7 @@ struct OnboardingView: View {
     private var canContinue: Bool {
         switch page {
         case .profile:
-            !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && !draft.city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            (1...120).contains(draft.name.trimmed.count) && (1...120).contains(draft.city.trimmed.count)
         case .skills: !draft.learns.isEmpty
         default: true
         }
@@ -96,16 +103,7 @@ struct OnboardingView: View {
         Section {
             TextField("Name", text: $draft.name).textContentType(.name)
             TextField("City", text: $draft.city).textContentType(.addressCity)
-            PhotosPicker(selection: $photoItem, matching: .images) {
-                Label(draft.photo == nil ? "Choose a profile photo" : "Change profile photo", systemImage: "photo")
-            }
-            if let data = draft.photo, let image = UIImage(data: data) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: Theme.Size.photoPreview)
-                    .accessibilityLabel("Selected profile photo")
-            }
+            PhotoPickerRow(photo: $draft.photo, state: state, subject: "profile")
         }
     }
 
@@ -119,6 +117,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     Text(skill.name).font(Theme.Typography.cardTitle)
                     Toggle("Learn \(skill.name)", isOn: membership(skill.id, in: $draft.learns))
+                        .accessibilityIdentifier("learn-skill-\(skill.id)")
                     Picker("Teach \(skill.name)", selection: Binding(
                         get: { draft.teaches[skill.id] },
                         set: { draft.teaches[skill.id] = $0 }
@@ -166,22 +165,5 @@ struct OnboardingView: View {
                 }
             }
         )
-    }
-
-    private func loadPhoto() async {
-        guard let photoItem else { return }
-        do {
-            guard let bytes = try await photoItem.loadTransferable(type: Data.self),
-                  let image = UIImage(data: bytes),
-                  let jpeg = ShareablePhoto.jpeg(from: image) else {
-                throw AppError.operationFailed("Couldn’t open that photo. Choose another image.")
-            }
-            try Task.checkCancellation()
-            draft.photo = jpeg
-        } catch is CancellationError {
-            return
-        } catch {
-            state.presentedError = .operationFailed("Couldn’t open that photo. Choose another image.")
-        }
     }
 }

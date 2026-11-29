@@ -3,6 +3,7 @@ import SwiftUI
 struct CreateEventView: View {
     let state: AppState
     @Environment(\.dismiss) private var dismiss
+    @State private var errorSheetID = UUID()
     @State private var draft = EventDraft()
     @State private var showingPreview = false
     @State private var isLocating = false
@@ -23,7 +24,7 @@ struct CreateEventView: View {
                             Text(group.name).tag(Optional(group.id))
                         }
                     }
-                    CoverPhotoPicker(photo: $draft.photo, state: state)
+                    PhotoPickerRow(photo: $draft.photo, state: state)
                 }
                 Section("Time and place") {
                     DatePicker("Starts", selection: $draft.startsAt, in: Date.now...)
@@ -49,6 +50,7 @@ struct CreateEventView: View {
             .navigationDestination(isPresented: $showingPreview) { preview }
             .task { await state.loadSkills() }
         }
+        .modifier(AppErrorAlert(state: state, sheetID: errorSheetID))
     }
 
     private var venueFields: some View {

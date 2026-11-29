@@ -4,6 +4,7 @@ struct ReportView: View {
     let state: AppState
     let subject: ReportSubject
     @Environment(\.dismiss) private var dismiss
+    @State private var errorSheetID = UUID()
     @State private var reason = ""
     @State private var submitted = false
 
@@ -28,5 +29,6 @@ struct ReportView: View {
                 }
             }
         }
+        .modifier(AppErrorAlert(state: state, sheetID: errorSheetID))
     }
 }

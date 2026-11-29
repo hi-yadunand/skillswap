@@ -15,7 +15,17 @@ enum Theme {
         static let danger = adaptive(0xD93025, 0xFF6B5E)
         static let onPrimary = Color.white
         static let disabledOpacity = 0.55
-        static let coverGradient = [brandPrimary.opacity(0.18), brandDeep.opacity(0.18)]
+        static func coverGradient(for category: SkillCategory) -> [Color] {
+            let tint: Color
+            switch category {
+            case .music, .design: tint = brandPrimary
+            case .coding, .photography: tint = brandDeep
+            case .cooking, .crafts: tint = warning
+            case .fitness, .languages: tint = success
+            case .academics, .business: tint = brandDeep
+            }
+            return [tint.opacity(0.2), surface]
+        }
 
         private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
             Color(uiColor: UIColor { traits in
@@ -51,6 +61,8 @@ enum Theme {
 
     enum Size {
         static let photoPreview: CGFloat = 120
+        static let skeletonTitle: CGFloat = 208
+        static let skeletonMeta: CGFloat = 140
         static let compactCardWidth: CGFloat = 160
         static let groupCover: CGFloat = 80
         static let avatar: CGFloat = 48

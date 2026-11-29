@@ -15,6 +15,10 @@ struct ProfileView: View {
                     }
                 }
                 if !profile.bio.isEmpty { Text(profile.bio) }
+                if profile.reviewCount > 0 {
+                    Label(profile.averageRating.formatted(.number.precision(.fractionLength(1))), systemImage: "star")
+                }
+                NavigationLink("Edit profile") { EditProfileView(state: state, profile: profile) }
                 NavigationLink {
                     WalletView(state: state)
                 } label: {
@@ -22,18 +26,8 @@ struct ProfileView: View {
                 }
                 .accessibilityLabel("Wallet, \(profile.credits) credits")
             }
-            if !state.onboardingPreferences.teaches.isEmpty {
-                Section("Skills I teach") {
-                    ForEach(state.skills.filter { state.onboardingPreferences.teaches[$0.id] != nil }) { skill in
-                        Text(skill.name)
-                    }
-                }
-            }
-            if !state.learnedSkillIDs.isEmpty {
-                Section("Skills I want to learn") {
-                    ForEach(state.skills.filter { state.learnedSkillIDs.contains($0.id) }) { skill in Text(skill.name) }
-                }
-            }
+            SkillProfileSection(title: "Skills I teach", entries: taught, state: state)
+            SkillProfileSection(title: "Skills I want to learn", entries: wanted, state: state)
             let memberships = state.groups.filter { state.joinedGroupIDs.contains($0.id) }
             if !memberships.isEmpty {
                 Section("My groups") {
@@ -41,11 +35,24 @@ struct ProfileView: View {
                 }
             }
             Section("Reviews") { ReviewList(state: state, personID: profile.id) }
-            NavigationLink("Blocked people") { BlockedPeopleView(state: state) }
-            Button(state.isDemo ? "Exit Demo mode" : "Log out") {
-                Task { await state.signOut() }
+            let hosted = state.events.filter { $0.hostID == profile.id }
+            if !hosted.isEmpty {
+                Section("Hosted events") {
+                    ForEach(hosted) { event in CatalogEventLink(state: state, event: event) }
+                }
             }
+            NavigationLink("Settings") { SettingsView(state: state) }
         }
         .navigationTitle("Profile")
+    }
+
+    private var taught: [UserSkill] {
+        state.onboardingPreferences.teaches.sorted { $0.key < $1.key }.map {
+            UserSkill(skillID: $0.key, type: .teach, level: $0.value)
+        }
+    }
+
+    private var wanted: [UserSkill] {
+        state.learnedSkillIDs.sorted().map { UserSkill(skillID: $0, type: .learn, level: .beginner) }
     }
 }

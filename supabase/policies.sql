@@ -61,4 +61,14 @@ create policy reviews_read on public.reviews for select to anon, authenticated u
 create policy blocks_read_own on public.blocks for select to authenticated
     using (blocker_id = (select auth.uid()));
 
+revoke all on public.sessions from anon, authenticated;
+grant select on public.sessions to authenticated;
+create policy sessions_read on public.sessions for select to authenticated
+    using ((select auth.uid()) in (teacher_id, learner_id));
+
+revoke all on public.account_deletion_requests from anon, authenticated;
+grant select on public.account_deletion_requests to authenticated;
+create policy deletion_requests_read_own on public.account_deletion_requests for select to authenticated
+    using (user_id = (select auth.uid()));
+
 commit;

@@ -4,8 +4,9 @@ struct StickyRsvpBar: View {
     let event: Event
     let status: Rsvp?
     let isHost: Bool
-    let balance: Int
-    let isBusy: Bool
+    let state: AppState
+
+    private var balance: Int { state.profile?.credits ?? 0 }
     let action: () -> Void
 
     var body: some View {
@@ -32,14 +33,19 @@ struct StickyRsvpBar: View {
             Text(status?.position.map { "Waitlist position \($0)" } ?? event.spotsLabel)
                 .font(Theme.Typography.meta)
                 .foregroundStyle(Theme.Colors.textSecondary)
+            if !isHost && status == nil && balance < event.creditCost && event.status == .scheduled {
+                NavigationLink("How to earn credits") { WalletView(state: state) }
+                    .font(Theme.Typography.meta)
+                    .frame(minHeight: Theme.Size.control)
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
     }
 
     private var actionButton: some View {
-        PrimaryButton(title: title, action: action)
-            .disabled(!isAvailable || isBusy)
-            .opacity(isAvailable && !isBusy ? 1 : Theme.Colors.disabledOpacity)
+        PrimaryButton(title: title, kind: status == nil ? .primary : .secondary, action: action)
+            .disabled(!isAvailable || state.isBusy)
+            .opacity(isAvailable && !state.isBusy ? 1 : Theme.Colors.disabledOpacity)
     }
 
     private var isAvailable: Bool {

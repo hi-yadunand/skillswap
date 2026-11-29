@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 
 struct ExploreView: View {
@@ -11,6 +12,7 @@ struct ExploreView: View {
     @State private var query = ""
     @State private var filters = ExploreFilters()
     @State private var showsFilters = false
+    @State private var cityCoordinate: Coordinate?
 
     var body: some View {
         ScrollView {
@@ -35,6 +37,7 @@ struct ExploreView: View {
         }
         .sheet(isPresented: $showsFilters) { FilterSheet(filters: $filters) }
         .refreshable { await state.refreshCatalog() }
+        .task(id: filters.order) { await setDistanceOrigin() }
     }
 
     private var categoryChips: some View {
@@ -53,6 +56,15 @@ struct ExploreView: View {
 
     @ViewBuilder
     private var results: some View {
+        if state.isBusy && state.events.isEmpty && state.groups.isEmpty && state.people.isEmpty {
+            LoadingView()
+        } else {
+            segmentResults
+        }
+    }
+
+    @ViewBuilder
+    private var segmentResults: some View {
         switch segment {
         case .events:
             if events.isEmpty {
@@ -121,7 +133,7 @@ struct ExploreView: View {
             case .soonest:
                 break
             case .nearest:
-                let lhsDistance = cityRank(lhs), rhsDistance = cityRank(rhs)
+                let lhsDistance = distanceRank(lhs), rhsDistance = distanceRank(rhs)
                 if lhsDistance != rhsDistance { return lhsDistance < rhsDistance }
             case .topRated:
                 let lhsRating = state.person(lhs.hostID)?.averageRating ?? 0
@@ -144,11 +156,25 @@ struct ExploreView: View {
         state.people.filter { !state.blockedIDs.contains($0.id) && matches($0.name, $0.city, $0.bio) }
     }
 
-    private func cityRank(_ event: Event) -> Int {
-        if let city = state.city(for: event), city.caseInsensitiveCompare(state.profile?.city ?? "") == .orderedSame {
-            return 0
+    private func distanceRank(_ event: Event) -> (Int, Double) {
+        if let origin = cityCoordinate, let latitude = event.lat, let longitude = event.lng {
+            let centre = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
+            return (0, centre.distance(from: CLLocation(latitude: latitude, longitude: longitude)))
         }
-        return event.mode == .online ? 1 : 2
+        if let city = state.city(for: event), city.caseInsensitiveCompare(state.profile?.city ?? "") == .orderedSame {
+            return (1, 0)
+        }
+        return (event.mode == .online ? 2 : 3, 0)
+    }
+
+    private func setDistanceOrigin() async {
+        guard filters.order == .nearest, let city = state.profile?.city.trimmed, !city.isEmpty else { return }
+        if state.isDemo {
+            cityCoordinate = city.caseInsensitiveCompare("Bangalore") == .orderedSame
+                ? DemoSeed.location(for: "Cubbon Park") : nil
+        } else {
+            cityCoordinate = try? await SystemGeocodingService().coordinate(for: city)
+        }
     }
 
     private func matches(_ values: String...) -> Bool {

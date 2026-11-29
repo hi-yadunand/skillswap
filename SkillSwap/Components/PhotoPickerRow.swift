@@ -1,14 +1,15 @@
 import PhotosUI
 import SwiftUI
 
-struct CoverPhotoPicker: View {
+struct PhotoPickerRow: View {
     @Binding var photo: Data?
     let state: AppState
+    var subject = "cover"
     @State private var item: PhotosPickerItem?
 
     var body: some View {
         PhotosPicker(selection: $item, matching: .images) {
-            Label(photo == nil ? "Choose a cover photo" : "Change cover photo", systemImage: "photo")
+            Label(photo == nil ? "Choose a \(subject) photo" : "Change \(subject) photo", systemImage: "photo")
         }
         .task(id: item) {
             guard let item else { return }
@@ -31,7 +32,7 @@ struct CoverPhotoPicker: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxHeight: Theme.Size.photoPreview)
-                .accessibilityLabel("Selected cover photo")
+                .accessibilityLabel("Selected \(subject) photo")
         }
     }
 }

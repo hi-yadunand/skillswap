@@ -155,6 +155,24 @@ final class MockRsvpService: RsvpService {
         }
     }
 
+    func settleDemoSession(_ session: LearningSession) throws {
+        let cost = session.cost
+        let learnerBalance = otherBalances[session.learnerID, default: 3]
+        guard cost > 0, learnerBalance >= cost else {
+            throw AppError.unavailable("The learner needs more credits before settlement.")
+        }
+        otherBalances[session.learnerID] = learnerBalance - cost
+        profiles.profile.credits += cost
+        transactions.append(CreditTransaction(
+            id: UUID(), userID: session.teacherID, eventID: nil, sessionID: session.id,
+            amount: cost, reason: .sessionTeacher, createdAt: .now
+        ))
+        transactions.append(CreditTransaction(
+            id: UUID(), userID: session.learnerID, eventID: nil, sessionID: session.id,
+            amount: -cost, reason: .sessionLearner, createdAt: .now
+        ))
+    }
+
     private func record(userID: UUID, eventID: UUID, amount: Int, reason: CreditTransaction.Reason) {
         transactions.append(CreditTransaction(
             id: UUID(), userID: userID, eventID: eventID, sessionID: nil,

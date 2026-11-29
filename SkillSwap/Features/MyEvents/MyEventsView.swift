@@ -8,7 +8,7 @@ struct MyEventsView: View {
     @State private var eventToCancel: Event?
 
     private enum Segment: String, CaseIterable {
-        case going = "Going", hosting = "Hosting", past = "Past"
+        case going = "Going", hosting = "Hosting", past = "Past", sessions = "1:1"
     }
 
     var body: some View {
@@ -20,7 +20,12 @@ struct MyEventsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                if events.isEmpty {
+                if selection == .sessions {
+                    if state.sessions.isEmpty {
+                        EmptyState(title: "No sessions yet", message: "Request a 1:1 from someone’s profile.", icon: "person.crop.circle")
+                    }
+                    ForEach(state.sessions) { session in SessionRow(state: state, session: session) }
+                } else if events.isEmpty {
                     EmptyState(title: "No events yet", message: "Your events will appear here.", icon: "calendar")
                 }
                 ForEach(events) { event in
@@ -76,6 +81,8 @@ struct MyEventsView: View {
             state.futureEvents.filter { state.rsvp(for: $0.id) != nil }
         case .hosting:
             state.events.filter { $0.hostID == state.profile?.id && $0.status == .scheduled }
+        case .sessions:
+            []
         case .past:
             state.events.filter { event in
                 let participated = state.rsvps.contains {

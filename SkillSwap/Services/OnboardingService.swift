@@ -35,6 +35,7 @@ struct LiveOnboardingService: OnboardingService {
     private struct Parameters: Encodable {
         let p_name: String
         let p_city: String
+        let p_bio: String?
         let p_photo_url: URL?
         let p_teaches: [String: String]
         let p_learns: [Int]
@@ -46,6 +47,7 @@ struct LiveOnboardingService: OnboardingService {
         init(draft: OnboardingDraft, photoURL: URL?) {
             p_name = draft.name
             p_city = draft.city
+            p_bio = draft.bio
             p_photo_url = photoURL
             p_teaches = Dictionary(uniqueKeysWithValues: draft.teaches.map { (String($0.key), $0.value.rawValue) })
             p_learns = draft.learns.sorted()
@@ -56,13 +58,14 @@ struct LiveOnboardingService: OnboardingService {
         }
 
         enum CodingKeys: String, CodingKey {
-            case p_name, p_city, p_photo_url, p_teaches, p_learns, p_interests, p_availability, p_time_zone, p_groups
+            case p_name, p_city, p_bio, p_photo_url, p_teaches, p_learns, p_interests, p_availability, p_time_zone, p_groups
         }
 
         func encode(to encoder: Encoder) throws {
             var values = encoder.container(keyedBy: CodingKeys.self)
             try values.encode(p_name, forKey: .p_name)
             try values.encode(p_city, forKey: .p_city)
+            try values.encode(p_bio, forKey: .p_bio)
             try values.encode(p_photo_url, forKey: .p_photo_url)
             try values.encode(p_teaches, forKey: .p_teaches)
             try values.encode(p_learns, forKey: .p_learns)
@@ -96,7 +99,8 @@ final class MockOnboardingService: OnboardingService {
         var profile = profile
         profile.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         profile.city = draft.city.trimmingCharacters(in: .whitespacesAndNewlines)
-        profile.onboardedAt = .now
+        if let bio = draft.bio { profile.bio = bio.trimmed }
+        if profile.onboardedAt == nil { profile.onboardedAt = .now }
         storedPreferences.teaches = draft.teaches
         storedPreferences.learns = draft.learns
         storedPreferences.interests = draft.interests

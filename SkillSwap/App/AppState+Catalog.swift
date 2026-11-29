@@ -1,6 +1,18 @@
 import Foundation
 
 extension AppState {
+    func publicSkills(for personID: UUID) async -> [UserSkill] {
+        guard let active else { return [] }
+        do {
+            return try await active.skills.preferenceList(for: personID)
+        } catch is CancellationError {
+            return []
+        } catch {
+            presentedError = .operationFailed("Couldn’t load this member’s skills.")
+            return []
+        }
+    }
+
     func category(for event: Event) -> SkillCategory {
         skills.first { $0.id == event.skillID }?.category
             ?? groups.first { $0.id == event.groupID }?.category ?? .academics

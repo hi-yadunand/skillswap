@@ -3,6 +3,7 @@ import SwiftUI
 struct CreateGroupView: View {
     let state: AppState
     @Environment(\.dismiss) private var dismiss
+    @State private var errorSheetID = UUID()
     @State private var draft = GroupDraft()
 
     var body: some View {
@@ -16,7 +17,7 @@ struct CreateGroupView: View {
                 }
                 TextField("City", text: $draft.city).textContentType(.addressCity)
                 Toggle("Online group", isOn: $draft.isOnline)
-                CoverPhotoPicker(photo: $draft.photo, state: state)
+                PhotoPickerRow(photo: $draft.photo, state: state)
                 Button("Publish group") {
                     Task { if await state.publishGroup(draft) { dismiss() } }
                 }
@@ -31,5 +32,6 @@ struct CreateGroupView: View {
                 await state.loadSkills()
             }
         }
+        .modifier(AppErrorAlert(state: state, sheetID: errorSheetID))
     }
 }

@@ -10,14 +10,8 @@ struct AvatarView: View {
         SwiftUI.Group {
             if let localPhoto, let image = UIImage(data: localPhoto) {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else if let url {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    initials
-                }
             } else {
-                initials
+                CachedRemoteImage(url: url) { initials }
             }
         }
         .frame(width: size, height: size)

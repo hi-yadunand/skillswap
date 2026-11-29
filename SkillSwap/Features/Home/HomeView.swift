@@ -22,7 +22,11 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     sectionHeader("Events near you", segment: .events)
                     if nearby.isEmpty {
-                        Text("Check Explore for more events.").foregroundStyle(Theme.Colors.textSecondary)
+                        if state.isBusy {
+                            LoadingView()
+                        } else {
+                            Text("Check Explore for more events.").foregroundStyle(Theme.Colors.textSecondary)
+                        }
                     }
                     ForEach(nearby.prefix(3)) { event in CatalogEventLink(state: state, event: event) }
                 }
@@ -44,6 +48,17 @@ struct HomeView: View {
                         sectionHeader("Groups you may like", segment: .groups)
                         ForEach(state.recommendedGroups.prefix(4)) { group in
                             CatalogGroupLink(state: state, group: group)
+                        }
+                    }
+                }
+                if !state.pendingTeachingRequests.isEmpty {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                        Text("Pending 1:1 requests")
+                            .font(Theme.Typography.sectionTitle)
+                            .foregroundStyle(Theme.Colors.brandDeep)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(state.pendingTeachingRequests.prefix(3)) { session in
+                            SessionRow(state: state, session: session)
                         }
                     }
                 }

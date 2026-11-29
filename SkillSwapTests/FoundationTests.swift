@@ -15,6 +15,9 @@ final class FoundationTests: XCTestCase {
         XCTAssertNil(Config(url: nil, anonKey: nil))
         XCTAssertNil(Config(url: "https://project.supabase.co", anonKey: "YOUR_SUPABASE_ANON_KEY"))
         XCTAssertNil(Config(url: "https://project.supabase.co", anonKey: "sb_secret_example"))
+        let privilegedClaims = Data(#"{"role":"service_role"}"#.utf8).base64EncodedString()
+        let syntheticToken = "header.\(privilegedClaims).signature"
+        XCTAssertNil(Config(url: "https://project.supabase.co", anonKey: syntheticToken))
     }
 
     @MainActor

@@ -6,8 +6,24 @@ struct CatalogEventLink: View {
     var compact = false
 
     var body: some View {
+        ZStack(alignment: .topLeading) {
+            eventLink
+            if !compact {
+                ShareLink(item: "\(event.title) · \(DateLine.format(event.startsAt)) · \(event.locationLabel)") {
+                    Label("Share \(event.title)", systemImage: "square.and.arrow.up")
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Theme.Colors.brandDeep)
+                        .frame(width: Theme.Size.control, height: Theme.Size.control)
+                        .background(Theme.Colors.background, in: Circle())
+                }
+                .padding(Theme.Spacing.l)
+            }
+        }
+    }
+
+    private var eventLink: some View {
         let category = state.category(for: event)
-        NavigationLink {
+        return NavigationLink {
             EventPreview(state: state, initialEvent: event)
         } label: {
             if compact {

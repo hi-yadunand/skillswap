@@ -3,6 +3,7 @@ import Foundation
 struct OnboardingDraft {
     var name = ""
     var city = ""
+    var bio: String?
     var teaches: [Int: Skill.Level] = [:]
     var learns: Set<Int> = []
     var interests: Set<SkillCategory> = []
@@ -11,8 +12,7 @@ struct OnboardingDraft {
     var photo: Data?
 
     var isValid: Bool {
-        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !city.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !learns.isEmpty && availability.allSatisfy(\.isValid)
+        (1...120).contains(name.trimmed.count) && (1...120).contains(city.trimmed.count)
+            && (bio?.count ?? 0) <= 600 && !learns.isEmpty && availability.allSatisfy(\.isValid)
     }
 }

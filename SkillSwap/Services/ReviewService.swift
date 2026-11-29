@@ -5,6 +5,7 @@ import Supabase
 protocol ReviewService {
     func reviews(of personID: UUID) async throws -> [Review]
     func rateEvent(id: UUID, rating: Int, comment: String) async throws
+    func rateSession(id: UUID, rating: Int, comment: String) async throws
 }
 
 struct LiveReviewService: ReviewService {
@@ -21,6 +22,18 @@ struct LiveReviewService: ReviewService {
         )).execute()
     }
 
+    func rateSession(id: UUID, rating: Int, comment: String) async throws {
+        try await client.rpc("submit_session_review", params: SessionPayload(
+            p_session_id: id, p_rating: rating, p_comment: comment
+        )).execute()
+    }
+
+    private struct SessionPayload: Encodable {
+        let p_session_id: UUID
+        let p_rating: Int
+        let p_comment: String
+    }
+
     private struct Payload: Encodable {
         let p_event_id: UUID
         let p_rating: Int
@@ -32,12 +45,14 @@ final class MockReviewService: ReviewService {
     let catalog: MockCatalogService
     let profiles: MockProfileService
     let rsvps: MockRsvpService
+    let sessions: MockSessionService
     private var entries: [Review] = []
 
-    init(catalog: MockCatalogService, profiles: MockProfileService, rsvps: MockRsvpService) {
+    init(catalog: MockCatalogService, profiles: MockProfileService, rsvps: MockRsvpService, sessions: MockSessionService) {
         self.catalog = catalog
         self.profiles = profiles
         self.rsvps = rsvps
+        self.sessions = sessions
         for event in catalog.eventRecords where event.status == .completed {
             if let reviewer = catalog.personRecords.first(where: { $0.id != event.hostID }) {
                 entries.append(Review(
@@ -66,8 +81,29 @@ final class MockReviewService: ReviewService {
             id: UUID(), eventID: id, sessionID: nil, reviewerID: reviewer, revieweeID: event.hostID,
             rating: rating, comment: comment.trimmed, createdAt: .now
         ))
-        if let index = catalog.personRecords.firstIndex(where: { $0.id == event.hostID }) {
-            let reviews = entries.filter { $0.revieweeID == event.hostID }
+        updateRating(personID: event.hostID)
+    }
+
+    func rateSession(id: UUID, rating: Int, comment: String) async throws {
+        let reviewer = profiles.profile.id
+        guard (1...5).contains(rating), comment.count <= 1_000,
+              let session = try await sessions.sessions().first(where: { $0.id == id && $0.status == .completed }),
+              let partner = session.otherParticipant(besides: reviewer) else {
+            throw AppError.unavailable("Reviews are available after a completed session.")
+        }
+        guard !entries.contains(where: { $0.sessionID == id && $0.reviewerID == reviewer }) else {
+            throw AppError.unavailable("You’ve already reviewed this session.")
+        }
+        entries.append(Review(
+            id: UUID(), eventID: nil, sessionID: id, reviewerID: reviewer, revieweeID: partner,
+            rating: rating, comment: comment.trimmed, createdAt: .now
+        ))
+        updateRating(personID: partner)
+    }
+
+    private func updateRating(personID: UUID) {
+        if let index = catalog.personRecords.firstIndex(where: { $0.id == personID }) {
+            let reviews = entries.filter { $0.revieweeID == personID }
             catalog.personRecords[index].reviewCount = reviews.count
             catalog.personRecords[index].averageRating = Double(reviews.reduce(0) { $0 + $1.rating }) / Double(reviews.count)
         }

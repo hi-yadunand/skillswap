@@ -6,18 +6,20 @@ final class MockChatService: ChatService {
     private let onboarding: MockOnboardingService
     private let rsvps: MockRsvpService
     private let safety: MockCommunitySafetyService
+    private let sessions: MockSessionService
     private var records: [Message]
     private var listeners: [UUID: Listener] = [:]
 
     init(
         catalog: MockCatalogService, profiles: MockProfileService, onboarding: MockOnboardingService,
-        rsvps: MockRsvpService, safety: MockCommunitySafetyService
+        rsvps: MockRsvpService, safety: MockCommunitySafetyService, sessions: MockSessionService
     ) {
         self.catalog = catalog
         self.profiles = profiles
         self.onboarding = onboarding
         self.rsvps = rsvps
         self.safety = safety
+        self.sessions = sessions
         let messages = catalog.groupRecords.map { group in
             Message(
                 id: UUID(), groupID: group.id, eventID: nil, sessionID: nil, senderID: group.createdBy,
@@ -83,9 +85,11 @@ final class MockChatService: ChatService {
         let eventIDs = Set(catalog.eventRecords.filter {
             ($0.hostID == profiles.profile.id || joined.contains($0.id)) && !safety.blockedIDs.contains($0.hostID)
         }.map(\.id))
+        let sessionIDs = Set(try await sessions.sessions().filter(canChatInSession).map(\.id))
         return records.filter {
             !safety.blockedIDs.contains($0.senderID)
-                && ($0.groupID.map(groupIDs.contains) == true || $0.eventID.map(eventIDs.contains) == true)
+                && ($0.groupID.map(groupIDs.contains) == true || $0.eventID.map(eventIDs.contains) == true
+                    || $0.sessionID.map(sessionIDs.contains) == true)
         }
     }
 
@@ -101,8 +105,13 @@ final class MockChatService: ChatService {
             if event.hostID == profiles.profile.id { return true }
             return try await rsvps.entries().contains { $0.eventID == thread.subjectID && $0.isActive }
         case .session:
-            return false
+            return try await sessions.sessions().contains { $0.id == thread.subjectID && canChatInSession($0) }
         }
+    }
+
+    private func canChatInSession(_ session: LearningSession) -> Bool {
+        guard let partner = session.otherParticipant(besides: profiles.profile.id) else { return false }
+        return session.status.canChat && !safety.blockedIDs.contains(partner)
     }
 
     private struct Listener {

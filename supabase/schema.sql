@@ -1,5 +1,6 @@
 begin;
 
+-- Profile bootstrap and catalog
 create table public.profiles (
     id uuid primary key references auth.users(id) on delete cascade,
     name text not null default '',
@@ -103,6 +104,15 @@ revoke all on function public.handle_new_user() from public, anon, authenticated
 revoke all on function public.my_profile() from public, anon, authenticated;
 grant execute on function public.my_profile() to authenticated;
 
+create function public.my_phone() returns text
+language sql stable security definer set search_path = ''
+as $$
+    select p.phone from public.profiles p where p.id = (select auth.uid());
+$$;
+revoke all on function public.my_phone() from public, anon, authenticated;
+grant execute on function public.my_phone() to authenticated;
+
+-- Onboarding and preferences
 create table public.user_skills (
     id bigint generated always as identity primary key,
     user_id uuid not null references public.profiles(id) on delete cascade,
@@ -136,7 +146,7 @@ alter table public.group_members enable row level security;
 
 create function public.save_onboarding(
     p_name text, p_city text, p_photo_url text, p_teaches jsonb, p_learns integer[],
-    p_interests text[], p_availability jsonb, p_time_zone text, p_groups uuid[]
+    p_interests text[], p_availability jsonb, p_time_zone text, p_groups uuid[], p_bio text default null
 )
 returns table (
     id uuid, name text, city text, bio text, photo_url text,
@@ -154,6 +164,7 @@ begin
     end if;
     if coalesce(length(btrim(p_name)), 0) not between 1 and 120
         or coalesce(length(btrim(p_city)), 0) not between 1 and 120
+        or coalesce(length(p_bio), 0) > 600
         or coalesce(cardinality(p_learns), 0) = 0
         or coalesce(cardinality(p_groups), 0) > 50
         or not exists (select 1 from pg_catalog.pg_timezone_names where pg_timezone_names.name = p_time_zone)
@@ -191,7 +202,7 @@ begin
     end if;
 
     update public.profiles p set
-        name = btrim(p_name), city = btrim(p_city),
+        name = btrim(p_name), city = btrim(p_city), bio = coalesce(btrim(p_bio), p.bio),
         photo_url = p_photo_url, interest_categories = coalesce(p_interests, '{}'),
         time_zone = p_time_zone, onboarded_at = coalesce(p.onboarded_at, now())
     where p.id = member_id;
@@ -231,9 +242,9 @@ begin
 end;
 $$;
 
-revoke all on function public.save_onboarding(text, text, text, jsonb, integer[], text[], jsonb, text, uuid[])
+revoke all on function public.save_onboarding(text, text, text, jsonb, integer[], text[], jsonb, text, uuid[], text)
     from public, anon, authenticated;
-grant execute on function public.save_onboarding(text, text, text, jsonb, integer[], text[], jsonb, text, uuid[])
+grant execute on function public.save_onboarding(text, text, text, jsonb, integer[], text[], jsonb, text, uuid[], text)
     to authenticated;
 
 create function public.my_onboarding_preferences() returns jsonb
@@ -268,6 +279,7 @@ $$;
 revoke all on function public.my_onboarding_preferences() from public, anon, authenticated;
 grant execute on function public.my_onboarding_preferences() to authenticated;
 
+-- Discovery and blocking relationships
 create table public.blocks (
     blocker_id uuid not null references public.profiles(id) on delete cascade,
     blocked_id uuid not null references public.profiles(id) on delete cascade,
@@ -328,6 +340,7 @@ revoke all on function public.get_recommended_groups() from public, anon, authen
 grant execute on function public.get_recommended_events() to authenticated;
 grant execute on function public.get_recommended_groups() to authenticated;
 
+-- Group membership and event RSVPs
 create table public.rsvps (
     event_id uuid not null references public.events(id) on delete cascade,
     user_id uuid not null references public.profiles(id) on delete cascade,
@@ -498,11 +511,29 @@ grant execute on function public.is_group_member(uuid), public.can_view_event_at
     public.my_rsvps(), public.get_event_attendees(uuid), public.get_group_members(uuid)
 to authenticated;
 
+-- Sessions and credit ledger
+create table public.sessions (
+    id uuid primary key default gen_random_uuid(),
+    teacher_id uuid not null references public.profiles(id) on delete cascade,
+    learner_id uuid not null references public.profiles(id) on delete cascade,
+    skill_id integer not null references public.skills(id),
+    mode text not null check (mode in ('online', 'in_person')),
+    scheduled_at timestamptz not null,
+    duration_min integer not null default 60 check (duration_min in (60, 120, 180)),
+    status text not null default 'requested' check (status in ('requested', 'accepted', 'declined', 'completed', 'cancelled')),
+    meeting_link text,
+    created_at timestamptz not null default now(),
+    check (teacher_id <> learner_id)
+);
+alter table public.sessions enable row level security;
+create index sessions_by_teacher on public.sessions (teacher_id, scheduled_at);
+create index sessions_by_learner on public.sessions (learner_id, scheduled_at);
+
 create table public.credit_transactions (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references public.profiles(id) on delete cascade,
     event_id uuid references public.events(id) on delete cascade,
-    session_id uuid,
+    session_id uuid references public.sessions(id) on delete cascade,
     amount integer not null,
     reason text not null check (reason in ('event_host', 'event_attendee', 'event_unpaid', 'session_teacher', 'session_learner')),
     created_at timestamptz not null default now(),
@@ -513,6 +544,7 @@ create unique index credit_event_member on public.credit_transactions (event_id,
 create unique index credit_session_member on public.credit_transactions (session_id, user_id) where session_id is not null;
 create index credit_history on public.credit_transactions (user_id, created_at desc);
 
+-- Publishing, host check-in, and settlement
 create function public.create_group(p_values jsonb) returns uuid
 language plpgsql security definer set search_path = ''
 as $$
@@ -682,11 +714,12 @@ revoke all on function public.create_group(jsonb), public.create_event(jsonb),
 grant execute on function public.create_group(jsonb), public.create_event(jsonb),
     public.complete_event(uuid, uuid[]), public.cancel_event(uuid) to authenticated;
 
+-- Conversations, reports, and reviews
 create table public.messages (
     id uuid primary key default gen_random_uuid(),
     group_id uuid references public.groups(id) on delete cascade,
     event_id uuid references public.events(id) on delete cascade,
-    session_id uuid,
+    session_id uuid references public.sessions(id) on delete cascade,
     sender_id uuid not null references public.profiles(id) on delete cascade,
     body text not null check (length(btrim(body)) between 1 and 2000),
     created_at timestamptz not null default now(),
@@ -713,7 +746,7 @@ alter table public.reports enable row level security;
 create table public.reviews (
     id uuid primary key default gen_random_uuid(),
     event_id uuid references public.events(id) on delete cascade,
-    session_id uuid,
+    session_id uuid references public.sessions(id) on delete cascade,
     reviewer_id uuid not null references public.profiles(id) on delete cascade,
     reviewee_id uuid not null references public.profiles(id) on delete cascade,
     rating integer not null check (rating between 1 and 5),
@@ -745,7 +778,14 @@ as $$
             select 1 from public.groups g where g.id = p_group_id and not public.has_blocked_relationship(g.created_by)
         )) or (p_event_id is not null and public.can_view_event_attendees(p_event_id) and exists (
             select 1 from public.events e where e.id = p_event_id and not public.has_blocked_relationship(e.host_id)
-        ))
+        )) or exists (
+            select 1 from public.sessions s where s.id = p_session_id
+              and s.status in ('requested', 'accepted', 'completed')
+              and (select auth.uid()) in (s.teacher_id, s.learner_id)
+              and not public.has_blocked_relationship(
+                  case when s.teacher_id = (select auth.uid()) then s.learner_id else s.teacher_id end
+              )
+        )
     );
 $$;
 
@@ -850,5 +890,209 @@ grant execute on function public.has_blocked_relationship(uuid), public.can_acce
     public.get_chat_summaries(), public.send_message(text, uuid, text), public.set_blocked(uuid, boolean),
     public.report_content(text, uuid, text), public.submit_review(uuid, integer, text)
 to authenticated;
+
+-- 1:1 booking and session settlement
+create function public.get_teacher_options(p_teacher_id uuid) returns jsonb
+language sql stable security definer set search_path = ''
+as $$
+    select jsonb_build_object(
+        'time_zone', p.time_zone,
+        'skills', coalesce((
+            select jsonb_agg(to_jsonb(s) order by s.name) from public.user_skills u join public.skills s on s.id = u.skill_id
+            where u.user_id = p.id and u.type = 'teach'
+        ), '[]'),
+        'availability', coalesce((
+            select jsonb_agg(jsonb_build_object(
+                'day_of_week', a.day_of_week,
+                'start_minute', (extract(epoch from a.start_time) / 60)::integer,
+                'end_minute', (extract(epoch from a.end_time) / 60)::integer
+            ) order by a.day_of_week, a.start_time)
+            from public.availability a where a.user_id = p.id
+        ), '[]')
+    )
+    from public.profiles p
+    where p.id = p_teacher_id and (select auth.uid()) is not null
+      and p.id <> (select auth.uid()) and not public.has_blocked_relationship(p.id);
+$$;
+
+create function public.request_session(
+    p_id uuid, p_teacher_id uuid, p_skill_id integer, p_mode text, p_starts_at timestamptz, p_duration integer
+) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    zone text;
+    local_start timestamp;
+    local_end timestamp;
+    ends_at timestamptz;
+    balance integer;
+begin
+    if member_id is null or p_id is null or p_teacher_id is null or p_teacher_id = member_id then
+        raise exception 'Choose another member to book a session';
+    end if;
+    if exists (select 1 from public.sessions s where s.id = p_id and s.learner_id = member_id) then return; end if;
+    if p_starts_at is null or p_duration is null or p_duration not in (60, 120, 180)
+        or p_mode is null or p_mode not in ('online', 'in_person')
+        or public.has_blocked_relationship(p_teacher_id)
+    then raise exception 'Choose a valid session'; end if;
+
+    perform p.id from public.profiles p where p.id in (member_id, p_teacher_id) order by p.id for update;
+    if exists (select 1 from public.sessions s where s.id = p_id and s.learner_id = member_id) then return; end if;
+    select p.time_zone into zone from public.profiles p where p.id = p_teacher_id;
+    select p.credits into balance from public.profiles p where p.id = member_id;
+    if balance is null or balance < p_duration / 60 then raise exception 'Insufficient credits'; end if;
+    if zone is null or p_starts_at <= clock_timestamp() or not exists (
+        select 1 from public.user_skills u
+        where u.user_id = p_teacher_id and u.skill_id = p_skill_id and u.type = 'teach'
+    ) then raise exception 'Choose a skill and a future time this member offers'; end if;
+
+    ends_at := p_starts_at + p_duration * interval '1 minute';
+    local_start := p_starts_at at time zone zone;
+    local_end := ends_at at time zone zone;
+    if not exists (
+        select 1 from public.availability a
+        where a.user_id = p_teacher_id and a.day_of_week = extract(dow from local_start)
+          and local_start >= local_start::date + a.start_time and local_end <= local_start::date + a.end_time
+          and local_end > local_start
+    ) then raise exception 'The selected time is outside this teacher’s availability'; end if;
+    if exists (
+        select 1 from public.sessions s
+        where s.status in ('requested', 'accepted')
+          and (s.teacher_id in (member_id, p_teacher_id) or s.learner_id in (member_id, p_teacher_id))
+          and s.scheduled_at < ends_at and s.scheduled_at + s.duration_min * interval '1 minute' > p_starts_at
+    ) then raise exception 'That time has already been booked'; end if;
+
+    insert into public.sessions (id, teacher_id, learner_id, skill_id, mode, scheduled_at, duration_min, meeting_link)
+    values (p_id, p_teacher_id, member_id, p_skill_id, p_mode, p_starts_at, p_duration,
+        case when p_mode = 'online' then 'https://meet.jit.si/SkillSwap-' || p_id::text end);
+end;
+$$;
+
+create function public.respond_to_session(p_session_id uuid, p_accept boolean) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    entry public.sessions%rowtype;
+    next_status text := case when p_accept then 'accepted' else 'declined' end;
+    balance integer;
+begin
+    select * into entry from public.sessions where id = p_session_id for update;
+    if not found or member_id is null or entry.teacher_id <> member_id or p_accept is null then
+        raise exception 'Only the teacher can respond';
+    end if;
+    if entry.status = next_status then return; end if;
+    if entry.status <> 'requested' or entry.scheduled_at <= clock_timestamp() then
+        raise exception 'This request is no longer pending';
+    end if;
+    if p_accept then
+        if public.has_blocked_relationship(entry.learner_id) then raise exception 'This request is unavailable'; end if;
+        perform p.id from public.profiles p where p.id in (entry.teacher_id, entry.learner_id) order by p.id for update;
+        select credits into balance from public.profiles where id = entry.learner_id;
+        if balance is null or balance < entry.duration_min / 60 then raise exception 'Insufficient credits'; end if;
+    end if;
+    update public.sessions set status = next_status where id = p_session_id;
+end;
+$$;
+
+create function public.cancel_session(p_session_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    entry public.sessions%rowtype;
+begin
+    select * into entry from public.sessions where id = p_session_id for update;
+    if not found or member_id is null or member_id not in (entry.teacher_id, entry.learner_id) then
+        raise exception 'This session is unavailable';
+    end if;
+    if entry.status = 'cancelled' then return; end if;
+    if entry.status <> 'requested' and (entry.status <> 'accepted' or entry.scheduled_at <= clock_timestamp()) then
+        raise exception 'This session can no longer be cancelled';
+    end if;
+    update public.sessions set status = 'cancelled' where id = p_session_id;
+end;
+$$;
+
+create function public.complete_session(p_session_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    entry public.sessions%rowtype;
+    cost integer;
+begin
+    select * into entry from public.sessions where id = p_session_id for update;
+    if not found or member_id is null or entry.teacher_id <> member_id then
+        raise exception 'Only the teacher can complete this session';
+    end if;
+    if entry.status = 'completed' then return; end if;
+    if entry.status <> 'accepted' or entry.scheduled_at + entry.duration_min * interval '1 minute' > clock_timestamp() then
+        raise exception 'You can complete the session after it ends';
+    end if;
+
+    cost := entry.duration_min / 60;
+    perform p.id from public.profiles p where p.id in (entry.teacher_id, entry.learner_id) order by p.id for update;
+    update public.profiles set credits = credits - cost where id = entry.learner_id and credits >= cost;
+    if not found then raise exception 'Insufficient credits'; end if;
+    update public.profiles set credits = credits + cost where id = entry.teacher_id;
+    insert into public.credit_transactions (user_id, session_id, amount, reason) values
+        (entry.learner_id, p_session_id, -cost, 'session_learner'),
+        (entry.teacher_id, p_session_id, cost, 'session_teacher');
+    update public.sessions set status = 'completed' where id = p_session_id;
+end;
+$$;
+
+create function public.submit_session_review(p_session_id uuid, p_rating integer, p_comment text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    reviewee uuid;
+begin
+    select case when s.teacher_id = member_id then s.learner_id else s.teacher_id end into reviewee
+    from public.sessions s where s.id = p_session_id and s.status = 'completed'
+      and member_id in (s.teacher_id, s.learner_id);
+    if reviewee is null then raise exception 'Reviews are available after a completed session'; end if;
+    perform 1 from public.profiles p where p.id = reviewee for update;
+    insert into public.reviews (session_id, reviewer_id, reviewee_id, rating, comment)
+    values (p_session_id, member_id, reviewee, p_rating, btrim(coalesce(p_comment, '')))
+    on conflict (session_id, reviewer_id) where session_id is not null do nothing;
+    if not found then raise exception 'You already reviewed this session'; end if;
+    perform public.refresh_review_summary(reviewee);
+end;
+$$;
+
+revoke all on function public.get_teacher_options(uuid), public.request_session(uuid, uuid, integer, text, timestamptz, integer),
+    public.respond_to_session(uuid, boolean), public.cancel_session(uuid), public.complete_session(uuid),
+    public.submit_session_review(uuid, integer, text)
+from public, anon, authenticated;
+grant execute on function public.get_teacher_options(uuid), public.request_session(uuid, uuid, integer, text, timestamptz, integer),
+    public.respond_to_session(uuid, boolean), public.cancel_session(uuid), public.complete_session(uuid),
+    public.submit_session_review(uuid, integer, text)
+to authenticated;
+
+-- Account requests
+create table public.account_deletion_requests (
+    user_id uuid primary key references public.profiles(id) on delete cascade,
+    requested_at timestamptz not null default now()
+);
+alter table public.account_deletion_requests enable row level security;
+
+create function public.request_account_deletion() returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+begin
+    if member_id is null then raise exception 'Sign in to continue'; end if;
+    insert into public.account_deletion_requests (user_id) values (member_id)
+    on conflict (user_id) do nothing;
+end;
+$$;
+
+revoke all on function public.request_account_deletion() from public, anon, authenticated;
+grant execute on function public.request_account_deletion() to authenticated;
 
 commit;

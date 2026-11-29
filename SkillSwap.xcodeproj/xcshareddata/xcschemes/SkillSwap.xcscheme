@@ -51,6 +51,17 @@
                ReferencedContainer = "container:SkillSwap.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "CF6400C9E802FBF92F91CBC9"
+               BuildableName = "SkillSwapUITests.xctest"
+               BlueprintName = "SkillSwapUITests"
+               ReferencedContainer = "container:SkillSwap.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
       <CommandLineArguments>
       </CommandLineArguments>

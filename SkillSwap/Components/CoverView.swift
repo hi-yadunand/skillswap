@@ -14,11 +14,9 @@ struct CoverView: View {
                 if let localPhoto, let image = UIImage(data: localPhoto) {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
+                    CachedRemoteImage(url: url) {
                         LinearGradient(
-                            colors: Theme.Colors.coverGradient,
+                            colors: Theme.Colors.coverGradient(for: category),
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         )
                         .overlay {

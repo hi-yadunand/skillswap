@@ -8,7 +8,7 @@ extension AppState {
         let eventThreads = discoverableEvents.filter { $0.hostID == profile?.id || rsvp(for: $0.id) != nil }.map {
             ChatThread(kind: .event, subjectID: $0.id, title: $0.title)
         }
-        return groupThreads + eventThreads
+        return groupThreads + eventThreads + sessionChatThreads
     }
 
     func chatUpdates(thread: ChatThread? = nil) -> AsyncThrowingStream<Void, Error>? {

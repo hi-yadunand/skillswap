@@ -37,7 +37,7 @@ struct EventPreview: View {
                     }
                 }
                 if event.status == .completed && rsvp?.status == .attended {
-                    NavigationLink("Rate event") { RateEventView(state: state, eventID: event.id) }
+                    NavigationLink("Rate event") { RateReviewView(state: state, target: .event(event.id)) }
                 }
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     Text("About").font(Theme.Typography.sectionTitle).foregroundStyle(Theme.Colors.brandDeep)
@@ -63,7 +63,7 @@ struct EventPreview: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.Colors.surface)
                 }
-                StickyRsvpBar(event: event, status: rsvp, isHost: isHost, balance: state.profile?.credits ?? 0, isBusy: state.isBusy) {
+                StickyRsvpBar(event: event, status: rsvp, isHost: isHost, state: state) {
                     if rsvp != nil {
                         confirmsCancellation = true
                     } else {

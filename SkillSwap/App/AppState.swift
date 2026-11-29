@@ -18,13 +18,15 @@ final class AppState {
     private(set) var isBusy = false
     private(set) var notice: String?
     var rsvps: [Rsvp] = []
+    var sessions: [LearningSession] = []
     var blockedIDs: Set<UUID> = []
     var chatReadAt: [String: Date] = [:]
     let notifications: any NotificationService
     var presentedError: AppError?
+    var errorSheetID: UUID?
 
-    private let live: Services?
-    private(set) var active: Services?
+    private let live: AppServices?
+    private(set) var active: AppServices?
     private var started = false
 
     var isConfigured: Bool { live != nil }
@@ -33,26 +35,8 @@ final class AppState {
 
     init(config: Config? = Config.load(), notifications: (any NotificationService)? = nil) {
         self.notifications = notifications ?? MockNotificationService()
-        if let config {
-            let client = SupabaseConnection.make(config)
-            let services = Services(
-                auth: LiveAuthService(client: client),
-                profile: LiveProfileService(client: client),
-                catalog: LiveCatalogService(client: client),
-                skills: LiveSkillService(client: client),
-                onboarding: LiveOnboardingService(client: client),
-                rsvps: LiveRsvpService(client: client),
-                memberships: LiveGroupMembershipService(client: client),
-                management: LiveEventManagementService(client: client),
-                chat: LiveChatService(client: client),
-                safety: LiveCommunitySafetyService(client: client),
-                reviews: LiveReviewService(client: client)
-            )
-            live = services
-            active = services
-        } else {
-            live = nil
-        }
+        live = config.map { AppServices.live(config: $0) }
+        active = live
     }
 
     func start(arguments: [String] = ProcessInfo.processInfo.arguments) async {
@@ -72,24 +56,7 @@ final class AppState {
     func startDemo() async {
         await perform("Couldn’t open Demo mode. Please try again.") {
             let seed = DemoSeed()
-            let profiles = MockProfileService(profile: seed.profile)
-            let catalog = MockCatalogService(seed: seed)
-            let onboarding = MockOnboardingService(profiles: profiles)
-            let rsvps = MockRsvpService(catalog: catalog, profiles: profiles)
-            let safety = MockCommunitySafetyService()
-            let services = Services(
-                auth: MockAuthService(userID: seed.profile.id),
-                profile: profiles,
-                catalog: catalog,
-                skills: MockSkillService(),
-                onboarding: onboarding,
-                rsvps: rsvps,
-                memberships: MockGroupMembershipService(catalog: catalog, profiles: profiles, onboarding: onboarding),
-                management: MockEventManagementService(catalog: catalog, profiles: profiles, onboarding: onboarding, rsvps: rsvps),
-                chat: MockChatService(catalog: catalog, profiles: profiles, onboarding: onboarding, rsvps: rsvps, safety: safety),
-                safety: safety,
-                reviews: MockReviewService(catalog: catalog, profiles: profiles, rsvps: rsvps)
-            )
+            let services = AppServices.demo(seed: seed)
             try await self.openProfile(id: seed.profile.id, services: services)
             self.active = services
             self.isDemo = true
@@ -138,6 +105,7 @@ final class AppState {
             let previous = self.rsvps
             self.blockedIDs = try await active.safety.blockedPeople()
             self.rsvps = try await active.rsvps.entries()
+            self.sessions = try await active.sessions.sessions()
             self.onboardingPreferences = try await active.onboarding.preferences()
             if let userID = self.profile?.id {
                 self.profile = try await active.profile.currentProfile(userID: userID)
@@ -199,12 +167,13 @@ final class AppState {
             self.notice = nil
             for entry in self.rsvps { self.notifications.remove(for: entry.eventID) }
             self.rsvps = []
+            self.sessions = []
             self.blockedIDs = []
             self.chatReadAt = [:]
         }
     }
 
-    private func openProfile(id: UUID, services: Services) async throws {
+    private func openProfile(id: UUID, services: AppServices) async throws {
         let profile = try await services.profile.currentProfile(userID: id)
         do {
             blockedIDs = try await services.safety.blockedPeople()
@@ -213,6 +182,7 @@ final class AppState {
             }
             try await loadCatalog(using: services.catalog, profile: profile)
             rsvps = try await services.rsvps.entries()
+            sessions = try await services.sessions.sessions()
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -258,19 +228,5 @@ final class AppState {
         } catch {
             presentedError = error as? AppError ?? .operationFailed(fallback)
         }
-    }
-
-    struct Services {
-        let auth: any AuthService
-        let profile: any ProfileService
-        let catalog: any CatalogService
-        let skills: any SkillService
-        let onboarding: any OnboardingService
-        let rsvps: any RsvpService
-        let memberships: any GroupMembershipService
-        let management: any EventManagementService
-        let chat: any ChatService
-        let safety: any CommunitySafetyService
-        let reviews: any ReviewService
     }
 }

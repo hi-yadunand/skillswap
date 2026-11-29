@@ -15,16 +15,7 @@ struct RootView: View {
                 AuthView(state: state)
             }
         }
-        .alert(
-            "SkillSwap", isPresented: Binding(
-                get: { state.presentedError != nil },
-                set: { if !$0 { state.presentedError = nil } }
-            )
-        ) {
-            Button("OK") { state.presentedError = nil }
-        } message: {
-            Text(state.presentedError?.localizedDescription ?? "")
-        }
+        .modifier(AppErrorAlert(state: state))
     }
 }
 
