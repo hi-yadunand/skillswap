@@ -8,6 +8,9 @@ final class AppState {
     private(set) var events: [Event] = []
     private(set) var groups: [Group] = []
     private(set) var skills: [Skill] = []
+    private(set) var people: [PublicProfile] = []
+    private(set) var recommendedEvents: [Event] = []
+    private(set) var recommendedGroups: [Group] = []
     private(set) var onboardingPreferences = OnboardingPreferences()
     private(set) var demoPhoto: Data?
     private(set) var isDemo = false
@@ -110,7 +113,7 @@ final class AppState {
     func refreshCatalog() async {
         guard let active else { return }
         await perform("Couldn’t refresh the catalog. Please try again.") {
-            try await self.loadCatalog(using: active.catalog)
+            try await self.loadCatalog(using: active.catalog, profile: self.profile)
         }
     }
 
@@ -136,10 +139,13 @@ final class AppState {
                 for index in self.groups.indices where newGroups.contains(self.groups[index].id) {
                     self.groups[index].memberCount += 1
                 }
-            } else {
-                try await self.loadCatalog(using: active.catalog)
             }
             saved = true
+            if self.isDemo {
+                try await self.loadRecommendations(using: active.catalog, profile: self.profile)
+            } else {
+                try await self.loadCatalog(using: active.catalog, profile: self.profile)
+            }
         }
         return saved
     }
@@ -153,6 +159,9 @@ final class AppState {
             self.events = []
             self.groups = []
             self.skills = []
+            self.people = []
+            self.recommendedEvents = []
+            self.recommendedGroups = []
             self.onboardingPreferences = OnboardingPreferences()
             self.demoPhoto = nil
             self.isDemo = false
@@ -166,7 +175,7 @@ final class AppState {
             if profile.onboardedAt != nil {
                 onboardingPreferences = try await services.onboarding.preferences()
             }
-            try await loadCatalog(using: services.catalog)
+            try await loadCatalog(using: services.catalog, profile: profile)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -175,16 +184,30 @@ final class AppState {
         self.profile = profile
     }
 
-    private func loadCatalog(using service: CatalogService) async throws {
+    private func loadCatalog(using service: CatalogService, profile: Profile?) async throws {
         async let loadedEvents = service.events()
         async let loadedGroups = service.groups()
-        let catalog = try await (loadedEvents, loadedGroups)
+        async let loadedPeople = service.people()
+        let catalog = try await (loadedEvents, loadedGroups, loadedPeople)
         events = catalog.0
         groups = catalog.1.map { group in
             var group = group
             if isDemo && joinedGroupIDs.contains(group.id) { group.memberCount += 1 }
             return group
         }
+        people = catalog.2.filter { $0.id != profile?.id }
+        if profile?.onboardedAt != nil {
+            try await loadRecommendations(using: service, profile: profile)
+        }
+    }
+
+    private func loadRecommendations(using service: CatalogService, profile: Profile?) async throws {
+        let ranking = CatalogRanking(
+            city: profile?.city ?? "", preferences: onboardingPreferences, groups: groups, people: people
+        )
+        let recommended = try await service.recommendations(ranking: ranking, events: events)
+        recommendedEvents = recommended.events
+        recommendedGroups = recommended.groups
     }
 
     private func perform(_ fallback: String, action: () async throws -> Void) async {

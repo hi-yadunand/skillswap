@@ -10,7 +10,7 @@ Seeded mock services support Demo mode from Phase 1, and live services use Supab
 
 ## Current phase
 
-Phases 1 and 2 build without warnings. All five tests pass on the iPhone 17 Pro simulator. Phase 2 adds onboarding, skill and interest selections, weekly availability, profile photos, and first group memberships. Demo mode and the Supabase seed each include 60 skills, eight groups, and 12 events. Phase 3 adds Home, Explore, and recommendations. Live auth, SQL, and Storage still require a configured Supabase project for integration testing.
+Phases 1 through 3 build without warnings. All seven tests pass on the iPhone 17 Pro simulator. Home shows the seeded catalog and recommendations. Explore supports event, group, and people search with date, location, cost, capacity, and category filters. Phase 4 adds event and group details, participation, maps, calendar, and reminders. Live auth, SQL, and Storage still require a configured Supabase project for integration testing.
 
 ## Environment
 
@@ -54,3 +54,4 @@ After each phase, regenerate the project, build and test on an available iPhone 
 - Skip App Intents metadata extraction for the app and test targets. SkillSwap actions run inside the app.
 - Store recurring availability as local weekday and time intervals alongside the member's time zone. Convert booked dates to UTC for persistence.
 - Apply onboarding profile, skills, availability, interests, and group memberships together in one RPC. Demo mode keeps these preferences in the active session.
+- Sort Explore's Nearest results by the member's city, then online availability and start time. This gives members useful ordering before any map interaction.

@@ -268,4 +268,64 @@ $$;
 revoke all on function public.my_onboarding_preferences() from public, anon, authenticated;
 grant execute on function public.my_onboarding_preferences() to authenticated;
 
+create table public.blocks (
+    blocker_id uuid not null references public.profiles(id) on delete cascade,
+    blocked_id uuid not null references public.profiles(id) on delete cascade,
+    primary key (blocker_id, blocked_id),
+    check (blocker_id <> blocked_id)
+);
+alter table public.blocks enable row level security;
+revoke all on public.blocks from anon, authenticated;
+
+create function public.get_recommended_events() returns setof public.events
+language sql stable security definer set search_path = ''
+as $$
+    select e.*
+    from public.events e
+    join public.profiles viewer on viewer.id = (select auth.uid())
+    join public.profiles host on host.id = e.host_id
+    left join public.groups g on g.id = e.group_id
+    where e.status = 'scheduled' and e.starts_at > now() and e.attendee_count < e.capacity
+      and not exists (
+          select 1 from public.blocks b
+          where b.blocker_id = viewer.id and b.blocked_id = e.host_id
+      )
+    order by exists (
+        select 1 from public.user_skills u
+        where u.user_id = viewer.id and u.skill_id = e.skill_id and u.type = 'learn'
+    ) desc,
+    (e.mode = 'online' or (
+        viewer.city <> '' and lower(coalesce(g.city, host.city)) = lower(viewer.city)
+    )) desc,
+    e.starts_at, host.avg_rating desc,
+    exists (
+        select 1 from public.group_members m
+        where m.user_id = viewer.id and m.group_id = g.id
+    ) desc, e.title, e.id
+    limit 40;
+$$;
+
+create function public.get_recommended_groups() returns setof public.groups
+language sql stable security definer set search_path = ''
+as $$
+    select g.*
+    from public.groups g
+    join public.profiles viewer on viewer.id = (select auth.uid())
+    where not exists (
+        select 1 from public.group_members m where m.group_id = g.id and m.user_id = viewer.id
+    ) and not exists (
+        select 1 from public.blocks b where b.blocker_id = viewer.id and b.blocked_id = g.created_by
+    )
+    order by exists (
+        select 1 from public.user_skills u where u.user_id = viewer.id and u.skill_id = g.skill_id
+    ) desc, (viewer.city <> '' and lower(viewer.city) = lower(g.city)) desc,
+    g.member_count desc, g.name, g.id
+    limit 40;
+$$;
+
+revoke all on function public.get_recommended_events() from public, anon, authenticated;
+revoke all on function public.get_recommended_groups() from public, anon, authenticated;
+grant execute on function public.get_recommended_events() to authenticated;
+grant execute on function public.get_recommended_groups() to authenticated;
+
 commit;

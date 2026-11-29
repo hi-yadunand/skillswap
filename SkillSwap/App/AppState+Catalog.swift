@@ -1,0 +1,22 @@
+import Foundation
+
+extension AppState {
+    func category(for event: Event) -> SkillCategory {
+        skills.first { $0.id == event.skillID }?.category
+            ?? groups.first { $0.id == event.groupID }?.category ?? .academics
+    }
+
+    func skillName(for id: Int) -> String { skills.first { $0.id == id }?.name ?? "" }
+    func person(_ id: UUID) -> PublicProfile? { people.first { $0.id == id } }
+
+    func city(for event: Event) -> String? {
+        if let group = groups.first(where: { $0.id == event.groupID }) { return group.city }
+        if event.hostID == profile?.id { return profile?.city }
+        return person(event.hostID)?.city
+    }
+
+    var futureEvents: [Event] {
+        events.filter { $0.status == .scheduled && $0.startsAt > .now }
+            .sorted { $0.startsAt < $1.startsAt }
+    }
+}

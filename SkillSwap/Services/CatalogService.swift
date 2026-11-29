@@ -1,10 +1,16 @@
-import Foundation
 import Supabase
 
 @MainActor
 protocol CatalogService {
     func events() async throws -> [Event]
     func groups() async throws -> [Group]
+    func people() async throws -> [PublicProfile]
+    func recommendations(ranking: CatalogRanking, events: [Event]) async throws -> Recommendations
+}
+
+struct Recommendations {
+    let events: [Event]
+    let groups: [Group]
 }
 
 struct LiveCatalogService: CatalogService {
@@ -17,6 +23,18 @@ struct LiveCatalogService: CatalogService {
     func groups() async throws -> [Group] {
         try await client.from("groups").select().order("name").execute().value
     }
+
+    func people() async throws -> [PublicProfile] {
+        try await client.from("profiles")
+            .select("id,name,city,bio,photo_url,is_verified,avg_rating,review_count")
+            .order("name").execute().value
+    }
+
+    func recommendations(ranking: CatalogRanking, events: [Event]) async throws -> Recommendations {
+        async let events: [Event] = client.rpc("get_recommended_events").execute().value
+        async let groups: [Group] = client.rpc("get_recommended_groups").execute().value
+        return try await Recommendations(events: events, groups: groups)
+    }
 }
 
 struct MockCatalogService: CatalogService {
@@ -24,4 +42,8 @@ struct MockCatalogService: CatalogService {
 
     func events() async throws -> [Event] { seed.events }
     func groups() async throws -> [Group] { seed.groups }
+    func people() async throws -> [PublicProfile] { seed.people }
+    func recommendations(ranking: CatalogRanking, events: [Event]) async throws -> Recommendations {
+        Recommendations(events: ranking.recommendedEvents(from: events), groups: ranking.recommendedGroups())
+    }
 }

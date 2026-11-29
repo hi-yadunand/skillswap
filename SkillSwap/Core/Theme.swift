@@ -50,6 +50,11 @@ enum Theme {
 
     enum Size {
         static let photoPreview: CGFloat = 120
+        static let compactCardWidth: CGFloat = 160
+        static let groupCover: CGFloat = 80
+        static let avatar: CGFloat = 48
+        static let chip: CGFloat = 36
+        static let compactCoverRatio: CGFloat = 4.0 / 3
         static let eventCoverRatio: CGFloat = 16.0 / 9
         static let control: CGFloat = 44, button: CGFloat = 48, border: CGFloat = 1
     }

@@ -4,6 +4,7 @@ struct DemoSeed {
     let profile: Profile
     let groups: [Group]
     let events: [Event]
+    let people: [PublicProfile]
 
     private static let skillCategories: [(SkillCategory, String)] = [
         (.music, "Guitar,Keyboard,Drums,Singing,Ukulele,Music Production"),
@@ -40,6 +41,14 @@ struct DemoSeed {
             Self.group("The Bangalore Photo Walk", "Walk through the city and try a new way of seeing it.", 43, .photography, 21),
             Self.group("Public Speaking Practice", "Build confidence with short talks and useful feedback.", 50, .business, 16, online: true)
         ]
+        let names = ["Mira Menon", "Kavya Rao", "Rohan Shetty", "Priya Nair",
+                     "Aarav Shah", "Meera Iyer", "Nikhil Das", "Diya Singh"]
+        people = zip(groups, names).map { group, name in
+            PublicProfile(
+                id: group.createdBy, name: name, city: group.city, bio: group.description,
+                photoURL: nil, isVerified: false, averageRating: 4.7, reviewCount: 9
+            )
+        }
         events = [
             Self.event(groups[0], "Beginner Guitar Jam", "Cubbon Park", now, days: 1, capacity: 12, going: 9),
             Self.event(groups[1], "Intro to Figma", nil, now, days: 2, capacity: 10, going: 7),

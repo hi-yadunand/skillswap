@@ -36,6 +36,15 @@ struct Event: Codable, Identifiable, Hashable {
     var locationLabel: String { mode == .online ? mode.label : venueName ?? address ?? mode.label }
     var spotsLeft: Int { max(0, capacity - attendeeCount) }
 
+    var creditLabel: String { creditCost == 1 ? "1 credit" : "\(creditCost) credits" }
+    var spotsLabel: String {
+        switch spotsLeft {
+        case 0: "Full"
+        case 1: "1 spot left"
+        default: "\(spotsLeft) spots left"
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, title, description, mode, address, lat, lng, capacity, status
         case groupID = "group_id"
