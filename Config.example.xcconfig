@@ -1,0 +1,8 @@
+// Copy this file to Config.xcconfig and fill in your values.
+// Config.xcconfig is gitignored. Never commit real keys.
+//
+// NOTE: in .xcconfig files "//" starts a comment, so the URL slashes must be escaped
+// as shown below.
+
+SUPABASE_URL = https:/$()/YOUR-PROJECT-REF.supabase.co
+SUPABASE_ANON_KEY = YOUR_SUPABASE_ANON_KEY
