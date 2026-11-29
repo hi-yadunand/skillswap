@@ -7,8 +7,8 @@ struct PublicProfile: Codable, Identifiable, Hashable {
     let bio: String
     let photoURL: URL?
     let isVerified: Bool
-    let averageRating: Double
-    let reviewCount: Int
+    var averageRating: Double
+    var reviewCount: Int
 
     enum CodingKeys: String, CodingKey {
         case id, name, city, bio

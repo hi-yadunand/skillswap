@@ -15,10 +15,12 @@ final class MockRsvpService: RsvpService {
             Participant(id: UUID(), name: $0, photoURL: nil, role: nil)
         }
         let participants = demoAttendees
+        let demoUser = profiles.profile.id
         roster = Dictionary(uniqueKeysWithValues: catalog.eventRecords.map { event in
-            let rows = participants.prefix(event.attendeeCount).map {
-                Rsvp(
-                    eventID: event.id, userID: $0.id, status: event.status == .completed ? .attended : .going,
+            let rows = participants.prefix(event.attendeeCount).enumerated().map { offset, participant in
+                let id = event.status == .completed && offset == 0 ? demoUser : participant.id
+                return Rsvp(
+                    eventID: event.id, userID: id, status: event.status == .completed ? .attended : .going,
                     createdAt: event.startsAt.addingTimeInterval(-86_400)
                 )
             }

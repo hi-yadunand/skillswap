@@ -77,7 +77,7 @@ struct ExploreView: View {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     ForEach(people) { profile in
                         NavigationLink {
-                            PublicProfileView(profile: profile)
+                            PublicProfileView(state: state, profile: profile)
                         } label: {
                             HStack(spacing: Theme.Spacing.m) {
                                 AvatarView(name: profile.name, url: profile.photoURL)
@@ -106,7 +106,7 @@ struct ExploreView: View {
 
     private var events: [Event] {
         let now = Date.now
-        return state.events.filter { event in
+        return state.discoverableEvents.filter { event in
             let city = state.city(for: event)
             return event.status == .scheduled && event.startsAt > now
                 && (filters.category == nil || state.category(for: event) == filters.category)
@@ -133,7 +133,7 @@ struct ExploreView: View {
     }
 
     private var groups: [Group] {
-        state.groups.filter { group in
+        state.discoverableGroups.filter { group in
             (filters.category == nil || group.category == filters.category)
                 && (filters.city.isEmpty || group.city.localizedCaseInsensitiveContains(filters.city))
                 && matches(group.name, group.description, group.category.rawValue, state.skillName(for: group.skillID))
@@ -141,7 +141,7 @@ struct ExploreView: View {
     }
 
     private var people: [PublicProfile] {
-        state.people.filter { matches($0.name, $0.city, $0.bio) }
+        state.people.filter { !state.blockedIDs.contains($0.id) && matches($0.name, $0.city, $0.bio) }
     }
 
     private func cityRank(_ event: Event) -> Int {

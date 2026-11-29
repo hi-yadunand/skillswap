@@ -33,8 +33,7 @@ struct CatalogView: View {
             .tag(Tab.events)
 
             NavigationStack {
-                EmptyState(title: "No conversations yet", message: "Group and event conversations appear here.", icon: "bubble.left.and.bubble.right")
-                    .navigationTitle("Chat")
+                ChatListView(state: state)
             }
             .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right") }
             .tag(Tab.chat)

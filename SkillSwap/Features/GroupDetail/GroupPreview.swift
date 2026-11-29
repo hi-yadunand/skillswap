@@ -5,6 +5,7 @@ struct GroupPreview: View {
     let initialGroup: Group
     @State private var members: [Participant] = []
     @State private var showsMembers = false
+    @State private var showsReport = false
     @State private var confirmsLeave = false
 
     private var group: Group { state.groups.first { $0.id == initialGroup.id } ?? initialGroup }
@@ -20,7 +21,7 @@ struct GroupPreview: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                 if let organizer = state.person(group.createdBy) {
                     NavigationLink {
-                        PublicProfileView(profile: organizer)
+                        PublicProfileView(state: state, profile: organizer)
                     } label: {
                         Label("Organized by \(organizer.name)", systemImage: "person")
                     }
@@ -39,7 +40,12 @@ struct GroupPreview: View {
                 Text(group.description).font(Theme.Typography.body)
                 eventSection("Upcoming events", events: upcoming)
                 eventSection("Past events", events: past)
-                if isJoined {
+                if isJoined && !state.blockedIDs.contains(group.createdBy) {
+                    NavigationLink {
+                        ChatThreadView(state: state, thread: ChatThread(kind: .group, subjectID: group.id, title: group.name))
+                    } label: {
+                        Label("Group chat", systemImage: "bubble.left.and.bubble.right")
+                    }
                     Button {
                         showsMembers = true
                     } label: {
@@ -56,6 +62,10 @@ struct GroupPreview: View {
         }
         .background(Theme.Colors.background)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Button("Report group", systemImage: "flag") { showsReport = true }
+        }
+        .sheet(isPresented: $showsReport) { ReportView(state: state, subject: .group(group.id)) }
         .task(id: isJoined) { members = isJoined ? await state.loadGroupMembers(groupID: group.id) : [] }
         .sheet(isPresented: $showsMembers) { ParticipantsSheet(title: "Group members", participants: members) }
         .confirmationDialog("Leave this group?", isPresented: $confirmsLeave, titleVisibility: .visible) {

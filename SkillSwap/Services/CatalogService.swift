@@ -41,16 +41,18 @@ final class MockCatalogService: CatalogService {
     let seed: DemoSeed
     var eventRecords: [Event]
     var groupRecords: [Group]
+    var personRecords: [PublicProfile]
 
     init(seed: DemoSeed) {
         self.seed = seed
         eventRecords = seed.events
         groupRecords = seed.groups
+        personRecords = seed.people
     }
 
     func events() async throws -> [Event] { eventRecords }
     func groups() async throws -> [Group] { groupRecords }
-    func people() async throws -> [PublicProfile] { seed.people }
+    func people() async throws -> [PublicProfile] { personRecords }
     func recommendations(ranking: CatalogRanking, events: [Event]) async throws -> Recommendations {
         Recommendations(events: ranking.recommendedEvents(from: events), groups: ranking.recommendedGroups())
     }

@@ -54,6 +54,7 @@ enum Theme {
         static let compactCardWidth: CGFloat = 160
         static let groupCover: CGFloat = 80
         static let avatar: CGFloat = 48
+        static let unreadDot: CGFloat = 8
         static let stackAvatar: CGFloat = 28
         static let avatarRing: CGFloat = 2
         static let map: CGFloat = 160

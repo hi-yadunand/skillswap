@@ -10,7 +10,7 @@ Seeded mock services support Demo mode from Phase 1, and live services use Supab
 
 ## Current phase
 
-Phases 1 through 5 build without warnings. All 12 tests pass on the iPhone 17 Pro simulator. Phase 5 adds event and group creation, venue geocoding, host check-in and cancellation, event credit settlement, and the wallet. Phase 6 adds chat, reporting, blocking, and reviews. A local PostgreSQL harness exercised onboarding, access rules, waitlist promotion, and repeat settlement using synthetic accounts. Live Auth, Storage, and provider behavior still require the owner's Supabase project.
+Phases 1 through 6 build without warnings. All 14 tests pass on the iPhone 17 Pro simulator. Phase 6 adds group and event chat, unread indicators, reports and blocking, reviews, and access checks. The local PostgreSQL harness also verifies chat membership, blocking, report privacy, and review eligibility. Phase 7 adds 1:1 sessions, settings, polish, and setup documentation. Live Auth, Storage, and Realtime delivery still require the owner's Supabase project.
 
 ## Environment
 
@@ -59,3 +59,4 @@ After each phase, regenerate the project, build and test on an available iPhone 
 - Schedule local reminders for going RSVPs. Refresh on foreground entry so a promotion can schedule reminders on the device.
 - Give each creation draft a stable ID so publishing can be retried. For host completion, check in confirmed attendees, record unpaid attendance, and settle credits within one Postgres transaction.
 - Use project-local pglast and PGlite under ignored `DerivedData` for SQL syntax and behavior checks with synthetic Auth and Storage schemas. The app's only direct third-party dependency is `supabase-swift`.
+- Apply thread membership and block checks to message reads and writes. Keep unread timestamps on the current device. Preserve event and group participation records when someone blocks an organizer so the member can still cancel or leave.

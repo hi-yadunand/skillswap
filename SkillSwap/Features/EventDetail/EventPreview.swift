@@ -4,6 +4,9 @@ import SwiftUI
 struct EventPreview: View {
     let state: AppState
     let initialEvent: Event
+    @Environment(\.dismiss) private var dismiss
+    @State private var showsReport = false
+    @State private var confirmsBlock = false
     @State private var attendees: [Participant] = []
     @State private var showsAttendees = false
     @State private var showsCalendar = false
@@ -26,9 +29,23 @@ struct EventPreview: View {
                 Label("\(event.durationMinutes) minutes", systemImage: "clock")
                 location
                 attendeeRow
+                if (isHost || rsvp != nil) && !state.blockedIDs.contains(event.hostID) {
+                    NavigationLink {
+                        ChatThreadView(state: state, thread: ChatThread(kind: .event, subjectID: event.id, title: event.title))
+                    } label: {
+                        Label("Event chat", systemImage: "bubble.left.and.bubble.right")
+                    }
+                }
+                if event.status == .completed && rsvp?.status == .attended {
+                    NavigationLink("Rate event") { RateEventView(state: state, eventID: event.id) }
+                }
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     Text("About").font(Theme.Typography.sectionTitle).foregroundStyle(Theme.Colors.brandDeep)
                     Text(event.description).font(Theme.Typography.body)
+                }
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    Text("Host reviews").font(Theme.Typography.sectionTitle).foregroundStyle(Theme.Colors.brandDeep)
+                    ReviewList(state: state, personID: event.hostID)
                 }
             }
             .padding(Theme.Spacing.l)
@@ -59,6 +76,12 @@ struct EventPreview: View {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 ShareLink(item: "\(event.title) · \(DateLine.format(event.startsAt)) · \(event.locationLabel)")
                 Button("Add to calendar", systemImage: "calendar.badge.plus") { showsCalendar = true }
+                Menu("Event actions", systemImage: "ellipsis.circle") {
+                    Button("Report event", systemImage: "flag") { showsReport = true }
+                    if !isHost {
+                        Button("Block host", systemImage: "hand.raised", role: .destructive) { confirmsBlock = true }
+                    }
+                }
             }
         }
         .confirmationDialog("Cancel your RSVP?", isPresented: $confirmsCancellation, titleVisibility: .visible) {
@@ -66,6 +89,12 @@ struct EventPreview: View {
                 Task { await state.changeRSVP(for: event, attending: false) }
             }
         }
+        .confirmationDialog("Block this host?", isPresented: $confirmsBlock, titleVisibility: .visible) {
+            Button("Block host", role: .destructive) {
+                Task { if await state.changeBlock(for: event.hostID, blocked: true) { dismiss() } }
+            }
+        }
+        .sheet(isPresented: $showsReport) { ReportView(state: state, subject: .event(event.id)) }
         .sheet(isPresented: $showsCalendar) { CalendarSheet(event: event) }
         .sheet(isPresented: $showsAttendees) { ParticipantsSheet(title: "Attendees", participants: attendees) }
         .task(id: rsvp?.status) {
@@ -77,7 +106,7 @@ struct EventPreview: View {
     private var hostDetails: some View {
         if let host = state.person(event.hostID) {
             NavigationLink {
-                PublicProfileView(profile: host)
+                PublicProfileView(state: state, profile: host)
             } label: {
                 HStack(spacing: Theme.Spacing.m) {
                     AvatarView(name: host.name, url: host.photoURL)

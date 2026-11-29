@@ -15,6 +15,9 @@ extension AppState {
         return person(event.hostID)?.city
     }
 
+    var discoverableEvents: [Event] { events.filter { !blockedIDs.contains($0.hostID) } }
+    var discoverableGroups: [Group] { groups.filter { !blockedIDs.contains($0.createdBy) } }
+
     var futureEvents: [Event] {
         events.filter { $0.status == .scheduled && $0.startsAt > .now }
             .sorted { $0.startsAt < $1.startsAt }

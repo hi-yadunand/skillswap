@@ -682,4 +682,173 @@ revoke all on function public.create_group(jsonb), public.create_event(jsonb),
 grant execute on function public.create_group(jsonb), public.create_event(jsonb),
     public.complete_event(uuid, uuid[]), public.cancel_event(uuid) to authenticated;
 
+create table public.messages (
+    id uuid primary key default gen_random_uuid(),
+    group_id uuid references public.groups(id) on delete cascade,
+    event_id uuid references public.events(id) on delete cascade,
+    session_id uuid,
+    sender_id uuid not null references public.profiles(id) on delete cascade,
+    body text not null check (length(btrim(body)) between 1 and 2000),
+    created_at timestamptz not null default now(),
+    check (num_nonnulls(group_id, event_id, session_id) = 1)
+);
+alter table public.messages enable row level security;
+create index messages_by_group on public.messages (group_id, created_at desc);
+create index messages_by_event on public.messages (event_id, created_at desc);
+create index messages_by_session on public.messages (session_id, created_at desc);
+alter publication supabase_realtime add table public.messages;
+
+create table public.reports (
+    id uuid primary key default gen_random_uuid(),
+    reporter_id uuid not null references public.profiles(id) on delete cascade,
+    reported_id uuid references public.profiles(id) on delete cascade,
+    event_id uuid references public.events(id) on delete cascade,
+    group_id uuid references public.groups(id) on delete cascade,
+    reason text not null check (length(btrim(reason)) between 1 and 1000),
+    created_at timestamptz not null default now(),
+    check (num_nonnulls(reported_id, event_id, group_id) = 1)
+);
+alter table public.reports enable row level security;
+
+create table public.reviews (
+    id uuid primary key default gen_random_uuid(),
+    event_id uuid references public.events(id) on delete cascade,
+    session_id uuid,
+    reviewer_id uuid not null references public.profiles(id) on delete cascade,
+    reviewee_id uuid not null references public.profiles(id) on delete cascade,
+    rating integer not null check (rating between 1 and 5),
+    comment text not null default '' check (length(comment) <= 1000),
+    created_at timestamptz not null default now(),
+    check (num_nonnulls(event_id, session_id) = 1),
+    check (reviewer_id <> reviewee_id)
+);
+alter table public.reviews enable row level security;
+create unique index review_event_attendee on public.reviews (event_id, reviewer_id) where event_id is not null;
+create unique index review_session_participant on public.reviews (session_id, reviewer_id) where session_id is not null;
+create index reviews_by_reviewee on public.reviews (reviewee_id, created_at desc);
+
+create function public.has_blocked_relationship(p_person_id uuid) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+    select exists (
+        select 1 from public.blocks b
+        where (b.blocker_id = (select auth.uid()) and b.blocked_id = p_person_id)
+           or (b.blocked_id = (select auth.uid()) and b.blocker_id = p_person_id)
+    );
+$$;
+
+create function public.can_access_chat(p_group_id uuid, p_event_id uuid, p_session_id uuid) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+    select num_nonnulls(p_group_id, p_event_id, p_session_id) = 1 and (
+        (p_group_id is not null and public.is_group_member(p_group_id) and exists (
+            select 1 from public.groups g where g.id = p_group_id and not public.has_blocked_relationship(g.created_by)
+        )) or (p_event_id is not null and public.can_view_event_attendees(p_event_id) and exists (
+            select 1 from public.events e where e.id = p_event_id and not public.has_blocked_relationship(e.host_id)
+        ))
+    );
+$$;
+
+create function public.get_chat_summaries() returns setof public.messages
+language sql stable security invoker set search_path = ''
+as $$
+    select distinct on (m.group_id, m.event_id, m.session_id) m.*
+    from public.messages m
+    order by m.group_id, m.event_id, m.session_id, m.created_at desc, m.id desc;
+$$;
+
+create function public.send_message(p_kind text, p_subject_id uuid, p_body text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    target_group uuid := case when p_kind = 'group' then p_subject_id end;
+    target_event uuid := case when p_kind = 'event' then p_subject_id end;
+    target_session uuid := case when p_kind = 'session' then p_subject_id end;
+begin
+    if member_id is null or not public.can_access_chat(target_group, target_event, target_session) then
+        raise exception 'This conversation is unavailable';
+    end if;
+    insert into public.messages (group_id, event_id, session_id, sender_id, body)
+    values (target_group, target_event, target_session, member_id, btrim(p_body));
+end;
+$$;
+
+create function public.set_blocked(p_person_id uuid, p_blocked boolean) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+begin
+    if member_id is null or p_person_id = member_id or p_person_id is null or p_blocked is null then
+        raise exception 'Choose another member';
+    end if;
+    if p_blocked then
+        insert into public.blocks (blocker_id, blocked_id)
+        values (member_id, p_person_id) on conflict (blocker_id, blocked_id) do nothing;
+    else
+        delete from public.blocks where blocker_id = member_id and blocked_id = p_person_id;
+    end if;
+end;
+$$;
+
+create function public.report_content(p_kind text, p_subject_id uuid, p_reason text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+begin
+    if member_id is null or p_subject_id is null or p_kind is null or p_kind not in ('person', 'event', 'group')
+        or coalesce(length(btrim(p_reason)), 0) not between 1 and 1000
+    then raise exception 'Enter a reason for the report'; end if;
+    insert into public.reports (reporter_id, reported_id, event_id, group_id, reason)
+    values (
+        member_id, case when p_kind = 'person' then p_subject_id end,
+        case when p_kind = 'event' then p_subject_id end,
+        case when p_kind = 'group' then p_subject_id end, btrim(p_reason)
+    );
+end;
+$$;
+
+create function public.refresh_review_summary(p_person_id uuid) returns void
+language sql security definer set search_path = ''
+as $$
+    update public.profiles p set
+        avg_rating = summary.score, review_count = summary.total
+    from (
+        select coalesce(round(avg(r.rating), 1), 0) as score, count(*)::integer as total
+        from public.reviews r where r.reviewee_id = p_person_id
+    ) summary
+    where p.id = p_person_id;
+$$;
+
+create function public.submit_review(p_event_id uuid, p_rating integer, p_comment text) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    host uuid;
+begin
+    select e.host_id into host from public.events e where e.id = p_event_id and e.status = 'completed';
+    if member_id is null or host is null or host = member_id or not exists (
+        select 1 from public.rsvps r where r.event_id = p_event_id and r.user_id = member_id and r.status = 'attended'
+    ) then raise exception 'Reviews are available after you attend a completed event'; end if;
+    perform 1 from public.profiles p where p.id = host for update;
+    insert into public.reviews (event_id, reviewer_id, reviewee_id, rating, comment)
+    values (p_event_id, member_id, host, p_rating, btrim(coalesce(p_comment, '')))
+    on conflict (event_id, reviewer_id) where event_id is not null do nothing;
+    if not found then raise exception 'You already reviewed this event'; end if;
+    perform public.refresh_review_summary(host);
+end;
+$$;
+
+revoke all on function public.has_blocked_relationship(uuid), public.can_access_chat(uuid, uuid, uuid),
+    public.get_chat_summaries(), public.send_message(text, uuid, text), public.set_blocked(uuid, boolean),
+    public.report_content(text, uuid, text), public.refresh_review_summary(uuid), public.submit_review(uuid, integer, text)
+from public, anon, authenticated;
+grant execute on function public.has_blocked_relationship(uuid), public.can_access_chat(uuid, uuid, uuid),
+    public.get_chat_summaries(), public.send_message(text, uuid, text), public.set_blocked(uuid, boolean),
+    public.report_content(text, uuid, text), public.submit_review(uuid, integer, text)
+to authenticated;
+
 commit;

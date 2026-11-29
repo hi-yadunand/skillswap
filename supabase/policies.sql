@@ -45,4 +45,20 @@ create policy covers_update_own on storage.objects for update to authenticated
     using (bucket_id = 'covers' and (storage.foldername(name))[1] = (select auth.uid())::text)
     with check (bucket_id = 'covers' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
+revoke all on public.messages, public.reports, public.reviews, public.blocks from anon, authenticated;
+grant select on public.messages, public.reports, public.reviews, public.blocks to authenticated;
+grant select on public.reviews to anon;
+
+create policy messages_read on public.messages for select to authenticated
+    using (public.can_access_chat(group_id, event_id, session_id)
+        and not public.has_blocked_relationship(sender_id));
+
+create policy reports_read_own on public.reports for select to authenticated
+    using (reporter_id = (select auth.uid()));
+
+create policy reviews_read on public.reviews for select to anon, authenticated using (true);
+
+create policy blocks_read_own on public.blocks for select to authenticated
+    using (blocker_id = (select auth.uid()));
+
 commit;

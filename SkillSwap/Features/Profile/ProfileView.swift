@@ -40,6 +40,8 @@ struct ProfileView: View {
                     ForEach(memberships) { group in CatalogGroupLink(state: state, group: group) }
                 }
             }
+            Section("Reviews") { ReviewList(state: state, personID: profile.id) }
+            NavigationLink("Blocked people") { BlockedPeopleView(state: state) }
             Button(state.isDemo ? "Exit Demo mode" : "Log out") {
                 Task { await state.signOut() }
             }

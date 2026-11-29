@@ -18,6 +18,8 @@ final class AppState {
     private(set) var isBusy = false
     private(set) var notice: String?
     var rsvps: [Rsvp] = []
+    var blockedIDs: Set<UUID> = []
+    var chatReadAt: [String: Date] = [:]
     let notifications: any NotificationService
     var presentedError: AppError?
 
@@ -41,7 +43,10 @@ final class AppState {
                 onboarding: LiveOnboardingService(client: client),
                 rsvps: LiveRsvpService(client: client),
                 memberships: LiveGroupMembershipService(client: client),
-                management: LiveEventManagementService(client: client)
+                management: LiveEventManagementService(client: client),
+                chat: LiveChatService(client: client),
+                safety: LiveCommunitySafetyService(client: client),
+                reviews: LiveReviewService(client: client)
             )
             live = services
             active = services
@@ -71,6 +76,7 @@ final class AppState {
             let catalog = MockCatalogService(seed: seed)
             let onboarding = MockOnboardingService(profiles: profiles)
             let rsvps = MockRsvpService(catalog: catalog, profiles: profiles)
+            let safety = MockCommunitySafetyService()
             let services = Services(
                 auth: MockAuthService(userID: seed.profile.id),
                 profile: profiles,
@@ -79,7 +85,10 @@ final class AppState {
                 onboarding: onboarding,
                 rsvps: rsvps,
                 memberships: MockGroupMembershipService(catalog: catalog, profiles: profiles, onboarding: onboarding),
-                management: MockEventManagementService(catalog: catalog, profiles: profiles, onboarding: onboarding, rsvps: rsvps)
+                management: MockEventManagementService(catalog: catalog, profiles: profiles, onboarding: onboarding, rsvps: rsvps),
+                chat: MockChatService(catalog: catalog, profiles: profiles, onboarding: onboarding, rsvps: rsvps, safety: safety),
+                safety: safety,
+                reviews: MockReviewService(catalog: catalog, profiles: profiles, rsvps: rsvps)
             )
             try await self.openProfile(id: seed.profile.id, services: services)
             self.active = services
@@ -127,6 +136,7 @@ final class AppState {
         guard let active else { return }
         await perform("Couldn’t refresh the catalog. Please try again.") {
             let previous = self.rsvps
+            self.blockedIDs = try await active.safety.blockedPeople()
             self.rsvps = try await active.rsvps.entries()
             self.onboardingPreferences = try await active.onboarding.preferences()
             if let userID = self.profile?.id {
@@ -189,12 +199,15 @@ final class AppState {
             self.notice = nil
             for entry in self.rsvps { self.notifications.remove(for: entry.eventID) }
             self.rsvps = []
+            self.blockedIDs = []
+            self.chatReadAt = [:]
         }
     }
 
     private func openProfile(id: UUID, services: Services) async throws {
         let profile = try await services.profile.currentProfile(userID: id)
         do {
+            blockedIDs = try await services.safety.blockedPeople()
             if profile.onboardedAt != nil {
                 onboardingPreferences = try await services.onboarding.preferences()
             }
@@ -227,9 +240,9 @@ final class AppState {
 
     private func loadRecommendations(using service: CatalogService, profile: Profile?) async throws {
         let ranking = CatalogRanking(
-            city: profile?.city ?? "", preferences: onboardingPreferences, groups: groups, people: people
+            city: profile?.city ?? "", preferences: onboardingPreferences, groups: discoverableGroups, people: people
         )
-        let recommended = try await service.recommendations(ranking: ranking, events: events)
+        let recommended = try await service.recommendations(ranking: ranking, events: discoverableEvents)
         recommendedEvents = recommended.events
         recommendedGroups = recommended.groups
     }
@@ -256,5 +269,8 @@ final class AppState {
         let rsvps: any RsvpService
         let memberships: any GroupMembershipService
         let management: any EventManagementService
+        let chat: any ChatService
+        let safety: any CommunitySafetyService
+        let reviews: any ReviewService
     }
 }

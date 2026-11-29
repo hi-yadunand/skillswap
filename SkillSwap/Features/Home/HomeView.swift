@@ -85,7 +85,8 @@ struct HomeView: View {
 
     private var nearby: [Event] {
         state.futureEvents.filter {
-            $0.mode == .online || state.city(for: $0)?.caseInsensitiveCompare(profile.city) == .orderedSame
+            !state.blockedIDs.contains($0.hostID)
+                && ($0.mode == .online || state.city(for: $0)?.caseInsensitiveCompare(profile.city) == .orderedSame)
         }
     }
 
