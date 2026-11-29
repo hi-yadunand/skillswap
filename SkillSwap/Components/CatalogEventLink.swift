@@ -8,7 +8,7 @@ struct CatalogEventLink: View {
     var body: some View {
         let category = state.category(for: event)
         NavigationLink {
-            EventPreview(event: event, category: category)
+            EventPreview(state: state, initialEvent: event)
         } label: {
             if compact {
                 EventCardCompact(event: event, category: category)

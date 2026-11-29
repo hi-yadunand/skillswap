@@ -1,0 +1,101 @@
+import Foundation
+
+final class MockRsvpService: RsvpService {
+    private let catalog: MockCatalogService
+    private let profiles: MockProfileService
+    private let demoAttendees: [Participant]
+    private var roster: [UUID: [Rsvp]]
+
+    init(catalog: MockCatalogService, profiles: MockProfileService) {
+        self.catalog = catalog
+        self.profiles = profiles
+        demoAttendees = ["Riya", "Aditya", "Sana", "Vikram", "Anika", "Kabir", "Tara", "Ishan", "Saira", "Arjun", "Neha", "Dev"].map {
+            Participant(id: UUID(), name: $0, photoURL: nil, role: nil)
+        }
+        let participants = demoAttendees
+        roster = Dictionary(uniqueKeysWithValues: catalog.eventRecords.map { event in
+            let rows = participants.prefix(event.attendeeCount).map {
+                Rsvp(
+                    eventID: event.id, userID: $0.id, status: event.status == .completed ? .attended : .going,
+                    createdAt: event.startsAt.addingTimeInterval(-86_400)
+                )
+            }
+            return (event.id, rows)
+        })
+    }
+
+    func entries() async throws -> [Rsvp] {
+        let userID = profiles.profile.id
+        return roster.values.compactMap { rows in
+            guard var own = rows.first(where: { $0.userID == userID }) else { return nil }
+            if own.status == .waitlist {
+                own.position = rows.filter {
+                    $0.status == .waitlist
+                        && ($0.createdAt, $0.userID.uuidString) < (own.createdAt, own.userID.uuidString)
+                }.count + 1
+            }
+            return own
+        }
+    }
+
+    func attend(eventID: UUID) async throws {
+        let eventIndex = try bookableEvent(eventID)
+        let event = catalog.eventRecords[eventIndex]
+        let user = profiles.profile
+        guard user.id != event.hostID else {
+            throw AppError.unavailable("Hosts already have a place at their own events.")
+        }
+        var rows = roster[eventID, default: []]
+        guard !rows.contains(where: { $0.userID == user.id && $0.isActive }) else {
+            throw AppError.unavailable("You already have an RSVP for this event.")
+        }
+        guard user.credits >= event.creditCost else {
+            throw AppError.unavailable("You need more credits to attend.")
+        }
+        let going = event.spotsLeft > 0
+        rows.removeAll { $0.userID == user.id }
+        rows.append(Rsvp(eventID: eventID, userID: user.id, status: going ? .going : .waitlist, createdAt: .now))
+        roster[eventID] = rows
+        if going { catalog.eventRecords[eventIndex].attendeeCount += 1 }
+    }
+
+    func cancel(eventID: UUID) async throws {
+        let eventIndex = try bookableEvent(eventID)
+        let userID = profiles.profile.id
+        var rows = roster[eventID, default: []]
+        guard let rowIndex = rows.firstIndex(where: { $0.userID == userID && $0.isActive }) else { return }
+        let wasGoing = rows[rowIndex].status == .going
+        rows[rowIndex].status = .cancelled
+        if wasGoing {
+            if let next = Rsvp.firstWaitlisted(in: rows), let index = rows.firstIndex(where: { $0.userID == next }) {
+                rows[index].status = .going
+            } else {
+                catalog.eventRecords[eventIndex].attendeeCount -= 1
+            }
+        }
+        roster[eventID] = rows
+    }
+
+    func attendees(eventID: UUID) async throws -> [Participant] {
+        guard let event = catalog.eventRecords.first(where: { $0.id == eventID }) else { return [] }
+        let user = profiles.profile
+        let rows = roster[eventID, default: []]
+        guard event.hostID == user.id || rows.contains(where: { $0.userID == user.id && $0.isActive }) else {
+            return []
+        }
+        let people = demoAttendees + [Participant(id: user.id, name: user.name, photoURL: user.photoURL, role: nil)]
+        return rows.compactMap { row in
+            guard row.status == .going || row.status == .attended else { return nil }
+            return people.first(where: { $0.id == row.userID })
+        }
+    }
+
+    private func bookableEvent(_ eventID: UUID) throws -> Int {
+        guard let index = catalog.eventRecords.firstIndex(where: {
+            $0.id == eventID && $0.status == .scheduled && $0.startsAt > .now
+        }) else {
+            throw AppError.unavailable("RSVPs are closed for this event.")
+        }
+        return index
+    }
+}

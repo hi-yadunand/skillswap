@@ -15,7 +15,14 @@ grant select on public.user_skills, public.availability, public.group_members to
 
 create policy user_skills_read on public.user_skills for select to authenticated using (true);
 create policy availability_read on public.availability for select to authenticated using (auth.uid() = user_id);
-create policy memberships_read_own on public.group_members for select to authenticated using (auth.uid() = user_id);
+create policy memberships_read on public.group_members for select to authenticated
+    using ((select auth.uid()) = user_id or public.is_group_member(group_id));
+
+revoke all on public.rsvps from anon, authenticated;
+grant select on public.rsvps to authenticated;
+create policy rsvps_read on public.rsvps for select to authenticated
+    using ((select auth.uid()) = user_id
+        or (status in ('going', 'attended') and public.can_view_event_attendees(event_id)));
 
 create policy avatars_insert_own on storage.objects for insert to authenticated
     with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);

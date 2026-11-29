@@ -81,11 +81,17 @@ struct DemoSeed {
     ) -> Event {
         let id = UUID()
         let start = Calendar.current.date(byAdding: .day, value: days, to: now) ?? now
+        let pins: [String: (Double, Double)] = [
+            "Cubbon Park": (12.9763, 77.5929), "Koramangala": (12.9352, 77.6245),
+            "Jayanagar": (12.9250, 77.5938), "Indiranagar": (12.9784, 77.6408),
+            "Malleswaram": (13.0020, 77.5647), "JP Nagar": (12.9063, 77.5857)
+        ]
+        let coordinate = venue.flatMap { pins[$0] }
         return Event(
             id: id, groupID: group.id, hostID: group.createdBy, skillID: group.skillID,
             title: title, description: group.description, coverURL: nil,
             mode: venue == nil ? .online : .inPerson, venueName: venue, address: nil,
-            lat: nil, lng: nil,
+            lat: coordinate?.0, lng: coordinate?.1,
             meetingLink: venue == nil ? URL(string: "https://meet.jit.si/SkillSwap-\(id)") : nil,
             startsAt: start, durationMinutes: 60, capacity: capacity,
             creditCost: 1, attendeeCount: going, status: days < 0 ? .completed : .scheduled

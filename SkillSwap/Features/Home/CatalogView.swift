@@ -3,6 +3,7 @@ import SwiftUI
 struct CatalogView: View {
     let state: AppState
     let profile: Profile
+    @Environment(\.scenePhase) private var scenePhase
     @State private var tab = Tab.home
     @State private var exploreSegment = ExploreView.Segment.events
 
@@ -26,8 +27,7 @@ struct CatalogView: View {
             .tag(Tab.explore)
 
             NavigationStack {
-                EmptyState(title: "No events yet", message: "Find an event that interests you in Explore.", icon: "calendar")
-                    .navigationTitle("My Events")
+                MyEventsView(state: state)
             }
             .tabItem { Label("My Events", systemImage: "calendar") }
             .tag(Tab.events)
@@ -46,5 +46,8 @@ struct CatalogView: View {
             .tag(Tab.profile)
         }
         .task { await state.loadSkills() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await state.refreshCatalog() } }
+        }
     }
 }

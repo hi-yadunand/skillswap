@@ -11,22 +11,25 @@ final class AppState {
     private(set) var people: [PublicProfile] = []
     private(set) var recommendedEvents: [Event] = []
     private(set) var recommendedGroups: [Group] = []
-    private(set) var onboardingPreferences = OnboardingPreferences()
+    var onboardingPreferences = OnboardingPreferences()
     private(set) var demoPhoto: Data?
     private(set) var isDemo = false
     private(set) var isBusy = false
     private(set) var notice: String?
+    var rsvps: [Rsvp] = []
+    let notifications: any NotificationService
     var presentedError: AppError?
 
     private let live: Services?
-    private var active: Services?
+    private(set) var active: Services?
     private var started = false
 
     var isConfigured: Bool { live != nil }
     var learnedSkillIDs: Set<Int> { onboardingPreferences.learns }
     var joinedGroupIDs: Set<UUID> { onboardingPreferences.groups }
 
-    init(config: Config? = Config.load()) {
+    init(config: Config? = Config.load(), notifications: (any NotificationService)? = nil) {
+        self.notifications = notifications ?? MockNotificationService()
         if let config {
             let client = SupabaseConnection.make(config)
             let services = Services(
@@ -34,7 +37,9 @@ final class AppState {
                 profile: LiveProfileService(client: client),
                 catalog: LiveCatalogService(client: client),
                 skills: LiveSkillService(client: client),
-                onboarding: LiveOnboardingService(client: client)
+                onboarding: LiveOnboardingService(client: client),
+                rsvps: LiveRsvpService(client: client),
+                memberships: LiveGroupMembershipService(client: client)
             )
             live = services
             active = services
@@ -61,12 +66,16 @@ final class AppState {
         await perform("Couldn’t open Demo mode. Please try again.") {
             let seed = DemoSeed()
             let profiles = MockProfileService(profile: seed.profile)
+            let catalog = MockCatalogService(seed: seed)
+            let onboarding = MockOnboardingService(profiles: profiles)
             let services = Services(
                 auth: MockAuthService(userID: seed.profile.id),
                 profile: profiles,
-                catalog: MockCatalogService(seed: seed),
+                catalog: catalog,
                 skills: MockSkillService(),
-                onboarding: MockOnboardingService(profiles: profiles)
+                onboarding: onboarding,
+                rsvps: MockRsvpService(catalog: catalog, profiles: profiles),
+                memberships: MockGroupMembershipService(catalog: catalog, profiles: profiles, onboarding: onboarding)
             )
             try await self.openProfile(id: seed.profile.id, services: services)
             self.active = services
@@ -113,7 +122,11 @@ final class AppState {
     func refreshCatalog() async {
         guard let active else { return }
         await perform("Couldn’t refresh the catalog. Please try again.") {
+            let previous = self.rsvps
+            self.rsvps = try await active.rsvps.entries()
+            self.onboardingPreferences = try await active.onboarding.preferences()
             try await self.loadCatalog(using: active.catalog, profile: self.profile)
+            try await self.syncReminders(previous: previous)
         }
     }
 
@@ -166,6 +179,8 @@ final class AppState {
             self.demoPhoto = nil
             self.isDemo = false
             self.notice = nil
+            for entry in self.rsvps { self.notifications.remove(for: entry.eventID) }
+            self.rsvps = []
         }
     }
 
@@ -176,6 +191,7 @@ final class AppState {
                 onboardingPreferences = try await services.onboarding.preferences()
             }
             try await loadCatalog(using: services.catalog, profile: profile)
+            rsvps = try await services.rsvps.entries()
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -184,7 +200,7 @@ final class AppState {
         self.profile = profile
     }
 
-    private func loadCatalog(using service: CatalogService, profile: Profile?) async throws {
+    func loadCatalog(using service: CatalogService, profile: Profile?) async throws {
         async let loadedEvents = service.events()
         async let loadedGroups = service.groups()
         async let loadedPeople = service.people()
@@ -210,7 +226,7 @@ final class AppState {
         recommendedGroups = recommended.groups
     }
 
-    private func perform(_ fallback: String, action: () async throws -> Void) async {
+    func perform(_ fallback: String, action: () async throws -> Void) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
@@ -223,11 +239,13 @@ final class AppState {
         }
     }
 
-    private struct Services {
+    struct Services {
         let auth: any AuthService
         let profile: any ProfileService
         let catalog: any CatalogService
         let skills: any SkillService
         let onboarding: any OnboardingService
+        let rsvps: any RsvpService
+        let memberships: any GroupMembershipService
     }
 }

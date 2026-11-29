@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct SkillSwapApp: App {
-    @State private var state = AppState()
+    @State private var state = AppState(notifications: SystemNotificationService())
 
     var body: some Scene {
         WindowGroup {

@@ -10,7 +10,7 @@ Seeded mock services support Demo mode from Phase 1, and live services use Supab
 
 ## Current phase
 
-Phases 1 through 3 build without warnings. All seven tests pass on the iPhone 17 Pro simulator. Home shows the seeded catalog and recommendations. Explore supports event, group, and people search with date, location, cost, capacity, and category filters. Phase 4 adds event and group details, participation, maps, calendar, and reminders. Live auth, SQL, and Storage still require a configured Supabase project for integration testing.
+Phases 1 through 4 build without warnings. All nine tests pass on the iPhone 17 Pro simulator. Phase 4 adds event and group details, membership, RSVPs and FIFO waitlists, maps, event sharing, EventKit calendar entry, and local reminders. Phase 5 adds creation, host check-in, credit settlement, and the wallet. Live auth, SQL, and Storage still require a configured Supabase project for integration testing.
 
 ## Environment
 
@@ -55,3 +55,5 @@ After each phase, regenerate the project, build and test on an available iPhone 
 - Store recurring availability as local weekday and time intervals alongside the member's time zone. Convert booked dates to UTC for persistence.
 - Apply onboarding profile, skills, availability, interests, and group memberships together in one RPC. Demo mode keeps these preferences in the active session.
 - Sort Explore's Nearest results by the member's city, then online availability and start time. This gives members useful ordering before any map interaction.
+- Close RSVP changes at the start time. Keep credits available until settlement and promote the longest-waiting attendee when a place opens.
+- Schedule local reminders for going RSVPs. Refresh on foreground entry so a promotion can schedule reminders on the device.

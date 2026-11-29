@@ -104,11 +104,11 @@ where g.id between 'e0000000-0000-4000-a500-000000000001' and 'e0000000-0000-400
 
 insert into public.events (
     id, group_id, host_id, skill_id, title, description, mode, venue_name,
-    meeting_link, starts_at, status
+    lat, lng, meeting_link, starts_at, status
 )
 select demo.id, g.id, g.created_by, g.skill_id, demo.title, g.description,
     case when demo.venue is null then 'online' else 'in_person' end,
-    demo.venue, case when demo.venue is null then 'https://meet.jit.si/SkillSwap-' || demo.id::text end,
+    demo.venue, pin.lat, pin.lng, case when demo.venue is null then 'https://meet.jit.si/SkillSwap-' || demo.id::text end,
     now() + demo.day_offset * interval '1 day',
     case when demo.day_offset < 0 then 'completed' else 'scheduled' end
 from (values
@@ -126,6 +126,11 @@ from (values
     ('f0000000-0000-4000-a500-000000000012'::uuid, 'e0000000-0000-4000-a500-000000000005'::uuid, 'Learn chess openings', 'Jayanagar', -7)
 ) as demo(id, group_id, title, venue, day_offset)
 join public.groups g on g.id = demo.group_id
+left join (values
+    ('Cubbon Park', 12.9763, 77.5929), ('Koramangala', 12.9352, 77.6245),
+    ('Jayanagar', 12.9250, 77.5938), ('Indiranagar', 12.9784, 77.6408),
+    ('Malleswaram', 13.0020, 77.5647), ('JP Nagar', 12.9063, 77.5857)
+) as pin(venue, lat, lng) on pin.venue = demo.venue
 on conflict (id) do nothing;
 
 commit;

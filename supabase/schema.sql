@@ -328,4 +328,174 @@ revoke all on function public.get_recommended_groups() from public, anon, authen
 grant execute on function public.get_recommended_events() to authenticated;
 grant execute on function public.get_recommended_groups() to authenticated;
 
+create table public.rsvps (
+    event_id uuid not null references public.events(id) on delete cascade,
+    user_id uuid not null references public.profiles(id) on delete cascade,
+    status text not null check (status in ('going', 'waitlist', 'cancelled', 'attended')),
+    created_at timestamptz not null default now(),
+    primary key (event_id, user_id)
+);
+alter table public.rsvps enable row level security;
+create index rsvps_queue on public.rsvps (event_id, created_at, user_id) where status = 'waitlist';
+create index rsvps_by_member on public.rsvps (user_id, event_id);
+
+create function public.is_group_member(p_group_id uuid) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+    select exists (
+        select 1 from public.group_members m where m.group_id = p_group_id and m.user_id = (select auth.uid())
+    );
+$$;
+
+create function public.can_view_event_attendees(p_event_id uuid) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+    select exists (
+        select 1 from public.events e where e.id = p_event_id and e.host_id = (select auth.uid())
+    ) or exists (
+        select 1 from public.rsvps r
+        where r.event_id = p_event_id and r.user_id = (select auth.uid()) and r.status in ('going', 'waitlist', 'attended')
+    );
+$$;
+
+create function public.join_group(p_group_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+begin
+    if member_id is null then raise exception 'Sign in to continue'; end if;
+    perform 1 from public.groups g where g.id = p_group_id for update;
+    if not found then raise exception 'Group unavailable'; end if;
+    insert into public.group_members (group_id, user_id, role)
+    values (p_group_id, member_id, 'member') on conflict (group_id, user_id) do nothing;
+    if found then
+        update public.groups set member_count = member_count + 1 where id = p_group_id;
+    end if;
+end;
+$$;
+
+create function public.leave_group(p_group_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    organizer uuid;
+begin
+    if member_id is null then raise exception 'Sign in to continue'; end if;
+    select g.created_by into organizer from public.groups g where g.id = p_group_id for update;
+    if not found then return; end if;
+    if organizer = member_id then raise exception 'The group creator needs to stay an organizer'; end if;
+    delete from public.group_members where group_id = p_group_id and user_id = member_id;
+    if found then
+        update public.groups set member_count = member_count - 1 where id = p_group_id;
+    end if;
+end;
+$$;
+
+create function public.rsvp_event(p_event_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    event public.events%rowtype;
+    balance integer;
+    next_status text;
+begin
+    if member_id is null then raise exception 'Sign in to continue'; end if;
+    select * into event from public.events where id = p_event_id for update;
+    if not found or event.status <> 'scheduled' or event.starts_at <= clock_timestamp() then
+        raise exception 'RSVPs are closed for this event';
+    end if;
+    if event.host_id = member_id then raise exception 'Hosts cannot RSVP to their own events'; end if;
+    if exists (
+        select 1 from public.rsvps
+        where event_id = p_event_id and user_id = member_id and status <> 'cancelled'
+    ) then raise exception 'You already have an RSVP for this event'; end if;
+    select credits into balance from public.profiles where id = member_id;
+    if balance is null or balance < event.credit_cost then raise exception 'Insufficient credits'; end if;
+    next_status := case when event.attendee_count < event.capacity then 'going' else 'waitlist' end;
+    insert into public.rsvps (event_id, user_id, status, created_at)
+    values (p_event_id, member_id, next_status, clock_timestamp())
+    on conflict (event_id, user_id) do update
+        set status = excluded.status, created_at = excluded.created_at;
+    if next_status = 'going' then
+        update public.events set attendee_count = attendee_count + 1 where id = p_event_id;
+    end if;
+end;
+$$;
+
+create function public.cancel_rsvp(p_event_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+declare
+    member_id uuid := auth.uid();
+    event public.events%rowtype;
+    old_status text;
+    promoted uuid;
+begin
+    if member_id is null then raise exception 'Sign in to continue'; end if;
+    select * into event from public.events where id = p_event_id for update;
+    if not found or event.status <> 'scheduled' or event.starts_at <= clock_timestamp() then
+        raise exception 'RSVP cancellation is closed for this event';
+    end if;
+    select status into old_status from public.rsvps
+    where event_id = p_event_id and user_id = member_id;
+    if not found or old_status = 'cancelled' then return; end if;
+    update public.rsvps set status = 'cancelled' where event_id = p_event_id and user_id = member_id;
+    if old_status = 'going' then
+        select user_id into promoted from public.rsvps
+        where event_id = p_event_id and status = 'waitlist' order by created_at, user_id limit 1;
+        if found then
+            update public.rsvps set status = 'going' where event_id = p_event_id and user_id = promoted;
+        else
+            update public.events set attendee_count = attendee_count - 1 where id = p_event_id;
+        end if;
+    end if;
+end;
+$$;
+
+create function public.my_rsvps()
+returns table (event_id uuid, user_id uuid, status text, created_at timestamptz, position bigint)
+language sql stable security definer set search_path = ''
+as $$
+    select r.event_id, r.user_id, r.status, r.created_at,
+        case when r.status = 'waitlist' then 1 + (
+            select count(*) from public.rsvps earlier
+            where earlier.event_id = r.event_id and earlier.status = 'waitlist'
+              and (earlier.created_at, earlier.user_id) < (r.created_at, r.user_id)
+        ) end
+    from public.rsvps r where r.user_id = (select auth.uid());
+$$;
+
+create function public.get_event_attendees(p_event_id uuid)
+returns table (id uuid, name text, photo_url text, role text)
+language sql stable security definer set search_path = ''
+as $$
+    select p.id, p.name, p.photo_url, null::text
+    from public.rsvps r join public.profiles p on p.id = r.user_id
+    where r.event_id = p_event_id and r.status in ('going', 'attended')
+      and public.can_view_event_attendees(p_event_id)
+    order by r.created_at, p.id;
+$$;
+
+create function public.get_group_members(p_group_id uuid)
+returns table (id uuid, name text, photo_url text, role text)
+language sql stable security definer set search_path = ''
+as $$
+    select p.id, p.name, p.photo_url, m.role
+    from public.group_members m join public.profiles p on p.id = m.user_id
+    where m.group_id = p_group_id and public.is_group_member(p_group_id)
+    order by (m.role = 'organizer') desc, p.name, p.id;
+$$;
+
+revoke all on function public.is_group_member(uuid), public.can_view_event_attendees(uuid),
+    public.join_group(uuid), public.leave_group(uuid), public.rsvp_event(uuid), public.cancel_rsvp(uuid),
+    public.my_rsvps(), public.get_event_attendees(uuid), public.get_group_members(uuid)
+from public, anon, authenticated;
+grant execute on function public.is_group_member(uuid), public.can_view_event_attendees(uuid),
+    public.join_group(uuid), public.leave_group(uuid), public.rsvp_event(uuid), public.cancel_rsvp(uuid),
+    public.my_rsvps(), public.get_event_attendees(uuid), public.get_group_members(uuid)
+to authenticated;
+
 commit;

@@ -84,6 +84,14 @@ final class MockOnboardingService: OnboardingService {
 
     func preferences() async throws -> OnboardingPreferences { storedPreferences }
 
+    func setMembership(groupID: UUID, joined: Bool) {
+        if joined {
+            storedPreferences.groups.insert(groupID)
+        } else {
+            storedPreferences.groups.remove(groupID)
+        }
+    }
+
     func save(_ draft: OnboardingDraft, profile: Profile) async throws -> Profile {
         var profile = profile
         profile.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)

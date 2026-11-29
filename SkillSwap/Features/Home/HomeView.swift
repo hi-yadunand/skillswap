@@ -47,10 +47,10 @@ struct HomeView: View {
                         }
                     }
                 }
-                if !upcomingInGroups.isEmpty {
+                if !upcomingEvents.isEmpty {
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        sectionHeader("Upcoming in your groups", segment: .events)
-                        ForEach(upcomingInGroups.prefix(3)) { event in CatalogEventLink(state: state, event: event) }
+                        sectionHeader("Your upcoming events", segment: .events)
+                        ForEach(upcomingEvents.prefix(3)) { event in CatalogEventLink(state: state, event: event) }
                     }
                 }
             }
@@ -83,8 +83,8 @@ struct HomeView: View {
         }
     }
 
-    private var upcomingInGroups: [Event] {
-        state.futureEvents.filter { $0.groupID.map(state.joinedGroupIDs.contains) ?? false }
+    private var upcomingEvents: [Event] {
+        state.futureEvents.filter { state.rsvp(for: $0.id)?.status == .going }
     }
 
     private var matchingSkill: Skill? {

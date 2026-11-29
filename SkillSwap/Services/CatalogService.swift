@@ -37,10 +37,16 @@ struct LiveCatalogService: CatalogService {
     }
 }
 
-struct MockCatalogService: CatalogService {
+final class MockCatalogService: CatalogService {
     let seed: DemoSeed
+    var eventRecords: [Event]
 
-    func events() async throws -> [Event] { seed.events }
+    init(seed: DemoSeed) {
+        self.seed = seed
+        eventRecords = seed.events
+    }
+
+    func events() async throws -> [Event] { eventRecords }
     func groups() async throws -> [Group] { seed.groups }
     func people() async throws -> [PublicProfile] { seed.people }
     func recommendations(ranking: CatalogRanking, events: [Event]) async throws -> Recommendations {

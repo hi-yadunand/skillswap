@@ -14,6 +14,7 @@ enum Theme {
         static let warning = adaptive(0xE8A100, 0xFFC53D)
         static let danger = adaptive(0xD93025, 0xFF6B5E)
         static let onPrimary = Color.white
+        static let disabledOpacity = 0.55
         static let coverGradient = [brandPrimary.opacity(0.18), brandDeep.opacity(0.18)]
 
         private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -53,6 +54,9 @@ enum Theme {
         static let compactCardWidth: CGFloat = 160
         static let groupCover: CGFloat = 80
         static let avatar: CGFloat = 48
+        static let stackAvatar: CGFloat = 28
+        static let avatarRing: CGFloat = 2
+        static let map: CGFloat = 160
         static let chip: CGFloat = 36
         static let compactCoverRatio: CGFloat = 4.0 / 3
         static let eventCoverRatio: CGFloat = 16.0 / 9
